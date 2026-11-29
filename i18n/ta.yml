@@ -377,6 +377,10 @@ components:
     invalid: செல்லுபடியாகாத
     pending: நிலுவையில் உள்ளது
     verified: சரிபார்க்கப்பட்டது
+  CarriagePositionAdvice:
+    back: ரயிலின் பின்புறத்தில் ஏறுங்கள் (பெட்டி {carriage})
+    front: ரயிலின் முன்புறத்தில் ஏறுங்கள் (பெட்டி {carriage})
+    middle: ரயிலின் நடுப்பகுதியில் ஏறுங்கள் (பெட்டி {carriage})
   StopScheduleTable:
     block: தொகுதி
     departure: புறப்படுதல்

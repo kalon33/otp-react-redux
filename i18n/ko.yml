@@ -332,6 +332,10 @@ components:
     invalid: Invalid
     pending: 보류 중
     verified: 확인됨
+  CarriagePositionAdvice:
+    back: 열차 뒤쪽에 탑승하세요 ({carriage}호차)
+    front: 열차 앞쪽에 탑승하세요 ({carriage}호차)
+    middle: 열차 중간에 탑승하세요 ({carriage}호차)
   StopScheduleTable:
     block: 블록
     departure: 출발

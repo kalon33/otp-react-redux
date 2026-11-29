@@ -462,6 +462,10 @@ components:
     invalid: Invalid
     pending: 待處理
     verified: 已驗證
+  CarriagePositionAdvice:
+    back: 請在列車尾部上車（第 {carriage} 節車廂）
+    front: 請在列車前部上車（第 {carriage} 節車廂）
+    middle: 請在列車中部上車（第 {carriage} 節車廂）
   StopScheduleTable:
     block: 封鎖
     departure: 出發

@@ -313,6 +313,7 @@ class StopScheduleViewer extends Component<Props, State> {
                   homeTimezone={homeTimezone}
                   showBlockIds={showBlockIds}
                   stopData={stopData}
+                  stopName={stopData?.name}
                 />
               )}
             </Scrollable>

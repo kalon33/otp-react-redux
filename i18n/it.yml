@@ -715,6 +715,10 @@ components:
     invalid: Non valido
     pending: In attesa
     verified: Verificato
+  CarriagePositionAdvice:
+    back: Posizionati in coda al treno (carrozza {carriage})
+    front: Posizionati in testa al treno (carrozza {carriage})
+    middle: Posizionati al centro del treno (carrozza {carriage})
   StopScheduleTable:
     block: Blocco
     departure: Partenza

@@ -394,6 +394,10 @@ components:
     invalid: Invalid
     pending: Nakabinbin
     verified: Na-verify
+  CarriagePositionAdvice:
+    back: Sumakay sa dulo ng tren (kab {carriage})
+    front: Sumakay sa unahan ng tren (kab {carriage})
+    middle: Sumakay sa gitna ng tren (kab {carriage})
   StopScheduleTable:
     block: I-block
     departure: Pag-alis

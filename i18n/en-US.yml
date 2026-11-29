@@ -1104,6 +1104,10 @@ components:
     invalid: Invalid
     pending: Pending
     verified: Verified
+  CarriagePositionAdvice:
+    back: Board at the back of the train (car {carriage})
+    front: Board at the front of the train (car {carriage})
+    middle: Board in the middle of the train (car {carriage})
   StopScheduleTable:
     block: Block
     departure: Departure

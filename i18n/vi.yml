@@ -366,6 +366,10 @@ components:
     invalid: Invalid
     pending: Chưa xác minh
     verified: Đã xác minh
+  CarriagePositionAdvice:
+    back: Lên tàu ở toa cuối (toa {carriage})
+    front: Lên tàu ở toa đầu (toa {carriage})
+    middle: Lên tàu ở toa giữa (toa {carriage})
   StopScheduleTable:
     block: Dãy nhà
     departure: Khởi hành

@@ -370,6 +370,10 @@ components:
     invalid: Invalid
     pending: Ожидание
     verified: Подтверждено
+  CarriagePositionAdvice:
+    back: Садитесь в хвост поезда (вагон {carriage})
+    front: Садитесь в голову поезда (вагон {carriage})
+    middle: Садитесь в середину поезда (вагон {carriage})
   StopScheduleTable:
     block: Заблокировать
     departure: Отправление

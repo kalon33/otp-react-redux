@@ -1139,6 +1139,10 @@ components:
     invalid: Non valable
     pending: "Non v\xE9rifi\xE9"
     verified: "V\xE9rifi\xE9"
+  CarriagePositionAdvice:
+    back: Placez-vous à l'arrière de la rame (voiture {carriage})
+    front: Placez-vous à l'avant de la rame (voiture {carriage})
+    middle: Placez-vous au milieu de la rame (voiture {carriage})
   StopScheduleTable:
     block: Bloc
     departure: "D\xE9part"

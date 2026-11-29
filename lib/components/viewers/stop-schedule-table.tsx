@@ -15,6 +15,7 @@ import { mergeAndSortStopTimes } from '../../util/stop-times'
 import { StopData } from '../util/types'
 import Loading from '../narrative/loading'
 
+import CarriagePositionAdviceBadge from './carriage-position-advice'
 import DepartureTime from './departure-time'
 
 // Styles for the schedule table and its contents.
@@ -66,6 +67,7 @@ class StopScheduleTable extends Component<{
   homeTimezone: string
   showBlockIds?: boolean
   stopData: StopData
+  stopName?: string
 }> {
   /**
    * Link to the DOM for the next departure row, so we can scroll to it if needed.
@@ -92,7 +94,7 @@ class StopScheduleTable extends Component<{
   }
 
   render(): JSX.Element {
-    const { date, homeTimezone, showBlockIds, stopData } = this.props
+    const { date, homeTimezone, showBlockIds, stopData, stopName } = this.props
     // Show loading spinner if times are still being fetched.
     if (stopData.fetchStatus === FETCH_STATUS.FETCHING) {
       return <Loading small />
@@ -177,7 +179,14 @@ class StopScheduleTable extends Component<{
                     {routeName}
                   </span>
                 </RouteCell>
-                <td>{headsign}</td>
+                <td>
+                  {headsign}
+                  <CarriagePositionAdviceBadge
+                    destination={headsign}
+                    routeShortName={route?.shortName}
+                    stopName={stopName}
+                  />
+                </td>
                 <TimeCell>
                   <DepartureTime stopTime={stopTime} />
                 </TimeCell>

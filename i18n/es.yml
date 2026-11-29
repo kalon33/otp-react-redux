@@ -367,6 +367,10 @@ components:
     invalid: Inválido
     pending: Pendiente
     verified: Verificado
+  CarriagePositionAdvice:
+    back: Colócate al final del tren (coche {carriage})
+    front: Colócate al principio del tren (coche {carriage})
+    middle: Colócate en el centro del tren (coche {carriage})
   StopScheduleTable:
     block: Bloquear
     departure: Salida
