@@ -3,6 +3,10 @@ components:
     termsOfServiceStatement: ""
 
   GoMode:
+    alightPosition:
+      back: "ลงจากตู้โดยสิงหลังของรถไฟ (ตู้ที่ {carriage})"
+      front: "ลงจากตู้โดยหน้าของรถไฟ (ตู้ที่ {carriage})"
+      middle: "ลงจากตู้โดยกลางของรถไฟ (ตู้ที่ {carriage})"
     directionEB: ทิศตะวันออก
     directionNB: ทิศเหนือ
     directionSB: ทิศใต้

@@ -504,6 +504,10 @@ util:
     noTripFoundWithReason: "{noTripFound} {reason}"
 
   GoMode:
+    alightPosition:
+      back: Baja por los coches de la parte trasera del tren (coche {carriage})
+      front: Baja por los coches de la parte delantera del tren (coche {carriage})
+      middle: Baja por los coches del centro del tren (coche {carriage})
     directionEB: Sentido Este
     directionNB: Sentido Norte
     directionSB: Sentido Sur

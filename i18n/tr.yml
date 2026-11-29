@@ -116,6 +116,10 @@ components:
     mainTitle: Yönlendiriliyor...
 
   GoMode:
+    alightPosition:
+      back: "Arkaya doğru vagonlardan inin (vagon {carriage})"
+      front: "Öne doğru vagonlardan inin (vagon {carriage})"
+      middle: Ortaya doğru vagonlardan inin (vagon {carriage})
     directionEB: Doğu yönü
     directionNB: Kuzey yönü
     directionSB: Güney yönü

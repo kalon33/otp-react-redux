@@ -658,6 +658,10 @@ components:
   WelcomeScreen:
     prompt: 您想要去哪裡？
   GoMode:
+    alightPosition:
+      back: "請從列車尾部的車廂下車（第 {carriage} 節車廂）"
+      front: "請從列車前部的車廂下車（第 {carriage} 節車廂）"
+      middle: "請從列車中部的車廂下車（第 {carriage} 節車廂）"
 
     directionEB: 東向
     directionNB: 北向

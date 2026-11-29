@@ -54,6 +54,7 @@ import {
   TransitContainer,
   VehicleTrackingBadge
 } from './styled'
+import GoModeCarriagePositionAdvice from './CarriagePositionAdvice'
 import RealtimeTime from './RealtimeTime'
 
 interface Props {
@@ -333,6 +334,19 @@ const TransitProgress = ({
                 )}
           </RouteDirection>
         )}
+        {/* Standing on the platform: where to stand in the incoming train
+            to reach the exit or connection at the rider's alight stop more
+            easily (IDFM positionnement-dans-la-rame referential). Shown only
+            when the referential documents this (line, station, destination)
+            combination — outside the métro/RER network this renders nothing. */}
+        {waiting && (
+          <GoModeCarriagePositionAdvice
+            kind="board"
+            line={leg.routeShortName}
+            station={leg.from?.name}
+            targets={[leg.to?.name, headsign]}
+          />
+        )}
         {stopsText &&
           (stopsParts ? (
             <StopsHero>
@@ -481,6 +495,20 @@ const TransitProgress = ({
             </LocatingIndicator>
           )}
         </StatusChipRow>
+
+        {/* Aboard and nearing the alight stop: which carriages lead to the
+            exit the rider needs (same referential as the boarding advice
+            above; looked up at the alight station for the station exit). */}
+        {!waiting &&
+          (progress.stopsRemaining === undefined ||
+            progress.stopsRemaining <= 3) && (
+            <GoModeCarriagePositionAdvice
+              kind="alight"
+              line={leg.routeShortName}
+              station={leg.to?.name}
+              targets={[leg.to?.name]}
+            />
+          )}
 
         {/* Get Ready Alert — an alight warning is a ride fact. On the platform
           "GET READY! Next stop is yours!" is about a stop the rider has not

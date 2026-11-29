@@ -1,5 +1,9 @@
 _id: ar
 GoMode:
+  alightPosition:
+    back: "انزل من العربات في مؤخرة القطار (عربة {carriage})"
+    front: "انزل من العربات في مقدمة القطار (عربة {carriage})"
+    middle: "انزل من العربات في وسط القطار (عربة {carriage})"
     directionEB: الاتجاه الشرقي
     directionNB: الاتجاه الشمالي
     directionSB: الاتجاه الجنوبي

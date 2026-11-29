@@ -13,6 +13,10 @@ components:
     signOut: Wyloguj
 
   GoMode:
+    alightPosition:
+      back: Wysiś przez wagony z tyłu pociągu (wagon {carriage})
+      front: Wysiś przez wagony z przodu pociągu (wagon {carriage})
+      middle: Wysiś przez wagony w środku pociągu (wagon {carriage})
     directionEB: Kierunek Wschód
     directionNB: Kierunek Północ
     directionSB: Kierunek Południe

@@ -434,6 +434,10 @@ components:
   FormNavigationButtons:
     ariaLabel: Form navigation
   GoMode:
+    alightPosition:
+      back: Get off through the carriages at the back of the train (car {carriage})
+      front: Get off through the carriages at the front of the train (car {carriage})
+      middle: Get off through the carriages in the middle of the train (car {carriage})
     accessible: Accessible
     arrivedDone: Done
     arrivedTitle: 🎉 You've arrived!

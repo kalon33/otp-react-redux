@@ -504,6 +504,10 @@ util:
     noTripFoundWithReason: "{noTripFound} {reason}"
 
   GoMode:
+    alightPosition:
+      back: "ரயிலின் பின்புற பெட்டிகளில் இறங்கள் (பெட்டி {carriage})"
+      front: "ரயிலின் முன்புற பெட்டிகளில் இறங்கள் (பெட்டி {carriage})"
+      middle: "ரயிலின் நடுவில் வெளிப்புற பெட்டிகளில் இறங்கள் (பெட்டி {carriage})"
     directionEB: கிழக்கு திசை
     directionNB: வடக்கு திசை
     directionSB: தெற்கு திசை

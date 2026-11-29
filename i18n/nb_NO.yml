@@ -134,6 +134,10 @@ components:
     savePreferences: Lagre innstillinger
 
   GoMode:
+    alightPosition:
+      back: Gå av gjennom vognene bakerst i toget (vogn {carriage})
+      front: Gå av gjennom vognene fremst i toget (vogn {carriage})
+      middle: Gå av gjennom vognene midt i toget (vogn {carriage})
     directionEB: Østgående
     directionNB: Nordgående
     directionSB: Sørgående

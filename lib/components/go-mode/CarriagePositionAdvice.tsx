@@ -1,0 +1,130 @@
+import { FormattedMessage } from 'react-intl'
+import React, { useEffect, useState } from 'react'
+import styled from 'styled-components'
+
+import {
+  CarriagePositionAdvice,
+  getPositionnementAdvice
+} from '../../util/idfm-positionnement'
+
+const AdviceLine = styled.div`
+  color: inherit;
+  font-size: 90%;
+  margin: 6px 0 0;
+`
+
+interface Props {
+  /**
+   * Which end of the ride the advice is for: standing on the platform about
+   * to board ('board'), or aboard approaching the stop where the rider gets
+   * off ('alight').
+   */
+  kind: 'alight' | 'board'
+  /** The route short name, e.g. "9" for métro line 9. */
+  line?: string
+  /** The station where the rider boards (board) or gets off (alight). */
+  station?: string
+  /**
+   * The destinations to try, in order, when looking up the advice: for
+   * boarding, the rider's alight stop first (be positioned for the exit),
+   * then the headsign; for alighting, the station's own exit.
+   */
+  targets?: Array<string | undefined>
+}
+
+/**
+ * Where to stand in the train, from the IDFM open-data
+ * "positionnement-dans-la-rame" referential: on the platform it tells the
+ * rider which part of the train to board to reach their exit or connection
+ * more easily; aboard, it tells them which carriages to move toward to get
+ * off by their exit. Renders nothing when the referential has no advice.
+ */
+const GoModeCarriagePositionAdvice = ({
+  kind,
+  line,
+  station,
+  targets
+}: Props) => {
+  const [advice, setAdvice] = useState<CarriagePositionAdvice | undefined>()
+  // A new array instance every render would restart the lookup each time;
+  // the effect keys on the joined targets instead.
+  const targetsKey = (targets || []).filter(Boolean).join('\u0001')
+
+  useEffect(() => {
+    let active = true
+    const candidateTargets = targetsKey ? targetsKey.split('\u0001') : []
+    if (!line || !station || candidateTargets.length === 0) {
+      setAdvice(undefined)
+      return
+    }
+    // The referential lookup is tried target by target; the first hit wins.
+    const tryTarget = (index: number): void => {
+      if (!active || index >= candidateTargets.length) {
+        setAdvice(undefined)
+        return
+      }
+      getPositionnementAdvice({
+        destination: candidateTargets[index],
+        line,
+        station
+      })
+        .then((result) => {
+          if (!active) return
+          if (result) setAdvice(result)
+          else tryTarget(index + 1)
+        })
+        .catch(() => {
+          if (active) setAdvice(undefined)
+        })
+    }
+    tryTarget(0)
+    return () => {
+      active = false
+    }
+  }, [line, station, targetsKey])
+
+  if (!advice) return null
+
+  const carriage = advice.carriageNumber || undefined
+  const position = advice.position
+
+  return (
+    <AdviceLine data-testid={`carriage-position-${kind}`}>
+      {kind === 'alight' ? (
+        position === 'Avant' ? (
+          <FormattedMessage
+            id="components.GoMode.alightPosition.front"
+            values={{ carriage }}
+          />
+        ) : position === 'Milieu' ? (
+          <FormattedMessage
+            id="components.GoMode.alightPosition.middle"
+            values={{ carriage }}
+          />
+        ) : (
+          <FormattedMessage
+            id="components.GoMode.alightPosition.back"
+            values={{ carriage }}
+          />
+        )
+      ) : position === 'Avant' ? (
+        <FormattedMessage
+          id="components.CarriagePositionAdvice.front"
+          values={{ carriage }}
+        />
+      ) : position === 'Milieu' ? (
+        <FormattedMessage
+          id="components.CarriagePositionAdvice.middle"
+          values={{ carriage }}
+        />
+      ) : (
+        <FormattedMessage
+          id="components.CarriagePositionAdvice.back"
+          values={{ carriage }}
+        />
+      )}
+    </AdviceLine>
+  )
+}
+
+export default GoModeCarriagePositionAdvice

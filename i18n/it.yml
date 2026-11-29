@@ -952,6 +952,10 @@ components:
     prompt: Benvenuto nel pianificatore di viaggi! Inserisci origine e destinazione
       per iniziare.
   GoMode:
+    alightPosition:
+      back: Scendi dalle carrozze in coda al treno (carrozza {carriage})
+      front: Scendi dalle carrozze in testa al treno (carrozza {carriage})
+      middle: Scendi dalle carrozze al centro del treno (carrozza {carriage})
     altOption: Opzione alternativa
     arrivedDone: Arrivato
     arrivedTitle: Sei arrivato

@@ -451,6 +451,10 @@ components:
   FormNavigationButtons:
     ariaLabel: Navigation du formulaire
   GoMode:
+    alightPosition:
+      back: "Descendez par les voitures à l'arrière de la rame (voiture {carriage})"
+      front: "Descendez par les voitures à l'avant de la rame (voiture {carriage})"
+      middle: Descendez par les voitures au milieu de la rame (voiture {carriage})
     arrivedDone: "Terminé"
     arrivedTitle: "🎉 Vous êtes arrivé !"
     arrivesIn: "arrive dans {time}"
