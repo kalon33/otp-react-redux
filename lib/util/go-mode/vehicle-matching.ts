@@ -26,6 +26,12 @@ export const MAX_CARRIED_EMPTY_VEHICLE_POLLS = 6
 // --- Types ---
 
 export interface VehiclePosition {
+  /** The live train length (GTFS-RT multi_carriage_details count), or null
+   * when the feed or the OTP server does not document it. */
+  carriageCount?: number | null
+  /** The vehicle's carriages, one entry per carriage in the direction of
+   * travel (GTFS-RT multi_carriage_details), when published. */
+  carriages?: CarriageDetails[]
   /** NB/SB/EB/WB, from the onboard API's trips table. */
   direction?: string | null
   /** GTFS direction_id of the vehicle's current trip (0/1). Unlike `heading`
@@ -52,6 +58,14 @@ export interface VehiclePosition {
   tripHeadsign?: string
   tripId?: string
   vehicleId: string
+}
+
+export interface CarriageDetails {
+  carriageSequence?: number
+  id?: string
+  label?: string
+  occupancyPercentage?: number
+  occupancyStatus?: string
 }
 
 export type MatchConfidence = 'none' | 'low' | 'medium' | 'high' | 'confirmed'
@@ -114,6 +128,12 @@ export interface VehicleMatchResult {
 }
 
 export interface NearbyVehicleOption {
+  /** The live train length (GTFS-RT multi_carriage_details count), or null
+   * when the feed or the OTP server does not document it. */
+  carriageCount?: number | null
+  /** The vehicle's carriages, one entry per carriage in the direction of
+   * travel (GTFS-RT multi_carriage_details), when published. */
+  carriages?: CarriageDetails[]
   direction?: string | null
   distanceMeters: number
   heading: number
@@ -581,6 +601,8 @@ export function findNearbyVehicles(
     }))
     .filter((m) => m.measured.inRange)
     .map(({ measured, vehicle: v }) => ({
+      carriageCount: v.carriageCount,
+      carriages: v.carriages,
       direction: v.direction,
       distanceMeters: measured.distance,
       heading: v.heading,

@@ -1,6 +1,6 @@
 import { connect } from 'react-redux'
+import { FormattedMessage, useIntl } from 'react-intl'
 import { humanizeDistanceStringImperial } from '@opentripplanner/humanize-distance'
-import { useIntl } from 'react-intl'
 import React, { useRef } from 'react'
 import type { Leg } from '@opentripplanner/types'
 
@@ -299,6 +299,20 @@ const TransitProgress = ({
           )}
           <NavEyebrow>{headsign || getModeIcon(leg.mode)}</NavEyebrow>
         </NavEyebrowRow>
+        {/* The live train length of this leg's own vehicle, from the vehicle
+            positions feed (GTFS-RT multi_carriage_details — IDFM_GTFS-RT
+            publishes it for IDFM lines). Shown both while waiting for it and
+            aboard it. */}
+        {tripVehicle?.carriageCount != null &&
+          tripVehicle.carriageCount > 0 && (
+            <RouteDirection>
+              <FormattedMessage
+                defaultMessage="{count, plural, one {Train of # carriage} other {Train of # carriages}}"
+                id="components.GoMode.trainCarriages"
+                values={{ count: tripVehicle.carriageCount }}
+              />
+            </RouteDirection>
+          )}
         {waitCountdown && (
           <NavHero>
             <RealtimeTime live={boardTime.realtime}>

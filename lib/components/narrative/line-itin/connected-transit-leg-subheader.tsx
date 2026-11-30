@@ -6,6 +6,8 @@ import TransitLegSubheader from '@opentripplanner/itinerary-body/lib/otp-react-r
 import { SetViewedStopHandler } from '../../util/types'
 import { viewStopFromItinerary } from '../../../actions/ui'
 
+import LegCarriageDetails from './leg-carriage-details'
+
 interface Props {
   leg: Leg
   viewStopFromItinerary: SetViewedStopHandler
@@ -21,7 +23,14 @@ class ConnectedTransitLegSubheader extends Component<Props> {
 
   render() {
     const { leg } = this.props
-    return <TransitLegSubheader leg={leg} onStopClick={this.onClick} />
+    return (
+      <>
+        <TransitLegSubheader leg={leg} onStopClick={this.onClick} />
+        {/* The train composition of this leg (where to stand for the rider's
+            exit, and the line's train length) — IDFM referential data. */}
+        <LegCarriageDetails leg={leg} />
+      </>
+    )
   }
 }
 

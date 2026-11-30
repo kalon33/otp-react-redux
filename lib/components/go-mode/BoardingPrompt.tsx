@@ -239,6 +239,22 @@ const BoardingPrompt = ({
                   label: vehicle.label || vehicle.vehicleId
                 }
               )}
+          {/* The live train length of the vehicle (GTFS-RT
+            multi_carriage_details) — on IDFM lines this tells a short
+            train from a long one before it arrives. */}
+          {vehicle.carriageCount != null && vehicle.carriageCount >= 2 && (
+            <>
+              {' · '}
+              {intl.formatMessage(
+                {
+                  defaultMessage:
+                    '{count, plural, one {# carriage} other {# carriages}}',
+                  id: 'components.GoMode.vehicleCarriages'
+                },
+                { count: vehicle.carriageCount }
+              )}
+            </>
+          )}
         </VehicleDetail>
       </VehicleInfo>
       <VehicleSelectButton

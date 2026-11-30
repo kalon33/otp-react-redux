@@ -685,6 +685,7 @@ components:
     thenTurn: then {turn}
     toStop: '{emoji} To {stop}'
     trackingBus: 'Tracking Bus #{label}'
+    trainCarriages: '{count, plural, one {Train of # carriage} other {Train of # carriages}}'
     tripDetailsTitle: Trip details
     tripSheetHeading: Your trip
     tripSheetTitle: Trip overview
@@ -711,6 +712,7 @@ components:
       turnRight: Turn right
       uTurn: Make a U-turn
     useThisDeparture: Use this
+    vehicleCarriages: '{count, plural, one {# carriage} other {# carriages}}'
     vehicleDetail: 'Next stop: {stop} - {distance}m away · #{label}'
     vehicleDistance: '{distance}m away · #{label}'
     waitingAtStop: Waiting at {stop}
