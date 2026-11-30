@@ -685,6 +685,7 @@ components:
     thenTurn: then {turn}
     toStop: '{emoji} To {stop}'
     trackingBus: 'Tracking Bus #{label}'
+    tripDetailsTitle: Trip details
     tripSheetHeading: Your trip
     tripSheetTitle: Trip overview
     turnCuesLegLabel: Turn-by-turn directions for the {leg} leg

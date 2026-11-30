@@ -55,6 +55,7 @@ import FasterRouteCard from './FasterRouteCard'
 import GoModeMap from './GoModeMap'
 import GoModeNotifications from './GoModeNotifications'
 import GoModeStopViewer from './GoModeStopViewer'
+import GoModeTripViewer from './GoModeTripViewer'
 import MultiStopArrivalCard from './MultiStopArrivalCard'
 import ReturnCountdownCard from './ReturnCountdownCard'
 import TripSheet from './TripSheet'
@@ -555,6 +556,9 @@ const GoModeScreen = ({
         {/* Tapping a boarding stop in the sheet above opens its departures
             here, over the trip rather than instead of it (rider ask #39). */}
         <GoModeStopViewer />
+        {/* The same for a leg's "View trip" ("info trajet") button: the trip
+            viewer opens over the live trip instead of nowhere. */}
+        <GoModeTripViewer />
         {simToolsEnabled && (
           <>
             <SimToggle

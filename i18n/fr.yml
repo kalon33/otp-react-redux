@@ -689,6 +689,7 @@ components:
     turnCuesLegOn: "Navigation détaillée ({leg}) : activée"
     turnCuesOff: "Navigation détaillée : désactivée"
     turnCuesOn: "Navigation détaillée : activée"
+    tripDetailsTitle: "Info trajet"
     tripSheetHeading: "Votre trajet"
     tripSheetTitle: "Aperçu du trajet"
     useThisDeparture: "Utiliser celui-ci"
