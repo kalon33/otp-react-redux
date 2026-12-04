@@ -575,3 +575,128 @@ describe('util > idfm-positionnement', () => {
     expect(typeof getPositionnementReferential).toBe('function')
   })
 })
+
+describe('the flat records-API payloads (live ODS answers)', () => {
+  // The live ODS records API answers with the fields FLAT on each result
+  // ({"arrid":"473919"}, {"accisexit":"true","accgeopoint":{...}}) — not
+  // nested under fields/record.fields. The nested-only read made every zone
+  // resolve to an empty list and every access point to null, silently
+  // degrading the RER direction join and the geometric exit choice
+  // (rider report 2026-12-05: no placement advice past the first leg).
+
+  const CSV = [
+    'from_type,from_id,from_name,line_id,line_name,to_type,to_id,to_name,position_average,position,position_max,equipment_type',
+    'stop_point,473969,Bourg-la-Reine,C01743,B,access_point,50148620,11 rue René Roeckel,Arrière,8,8,',
+    'stop_point,473969,Bourg-la-Reine,C01743,B,access_point,50148621,Rue des Blagis,Milieu,4,8,',
+    'stop_point,473972,Bourg-la-Reine,C01743,B,access_point,50148760,Place de la Gare,Milieu,4,8,'
+  ].join('\n')
+
+  it('resolves the zone platforms from a flat relations answer', async () => {
+    const util = freshUtil()
+    const fetchMock = jest.fn((url: string) => {
+      if (String(url).includes('/relations/records')) {
+        return Promise.resolve({
+          json: () =>
+            Promise.resolve({
+              results: [{ arrid: '473969' }, { arrid: '473972' }]
+            }),
+          ok: true,
+          status: 200
+        })
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        text: () => Promise.resolve(CSV)
+      })
+    })
+    // @ts-expect-error partial fetch mock
+    global.fetch = fetchMock
+
+    const arrets = await util.getZoneArrets('43097')
+    expect(arrets).toEqual(['473969', '473972'])
+  })
+
+  it('reads an access point from a flat acces answer', async () => {
+    const util = freshUtil()
+    const fetchMock = jest.fn((url: string) => {
+      if (String(url).includes('/acces/records')) {
+        return Promise.resolve({
+          json: () =>
+            Promise.resolve({
+              results: [
+                {
+                  accgeopoint: { lat: 48.8032, lon: 2.3225 },
+                  accisexit: 'true'
+                }
+              ]
+            }),
+          ok: true,
+          status: 200
+        })
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        text: () => Promise.resolve(CSV)
+      })
+    })
+    // @ts-expect-error partial fetch mock
+    global.fetch = fetchMock
+
+    const accessPoint = await util.getAccessPoint('50148760')
+    expect(accessPoint).toEqual({
+      isExit: true,
+      lat: 48.8032,
+      lon: 2.3225
+    })
+  })
+
+  it('picks the geometric exit through flat acces answers', async () => {
+    const util = freshUtil()
+    const fetchMock = jest.fn((url: string) => {
+      if (String(url).includes('/acces/records')) {
+        const accid = String(url).match(/accid%3D%22(\d+)%22/)?.[1]
+        const access: Record<string, unknown> = {
+          50148620: {
+            accgeopoint: { lat: 48.8026, lon: 2.3212 },
+            accisexit: 'true'
+          },
+          50148621: {
+            accgeopoint: { lat: 48.7995, lon: 2.3066 },
+            accisexit: 'true'
+          },
+          50148760: {
+            accgeopoint: { lat: 48.8032, lon: 2.3225 },
+            accisexit: 'false'
+          }
+        }
+        return Promise.resolve({
+          json: () => Promise.resolve({ results: [access[accid ?? ''] ?? {}] }),
+          ok: true,
+          status: 200
+        })
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        text: () => Promise.resolve(CSV)
+      })
+    })
+    // @ts-expect-error partial fetch mock
+    global.fetch = fetchMock
+
+    // The rider's destination is south-west: exit 50148621 (Rue des Blagis)
+    // is the closest real exit; 50148760 is closer but is not an exit.
+    const advice = await util.getPositionnementAdvice({
+      destinationPoint: { lat: 48.699714, lon: 2.293105 },
+      line: 'B',
+      station: 'Bourg-la-Reine'
+    })
+    expect(advice).toMatchObject({
+      carriageNumber: 4,
+      position: 'Milieu',
+      targetId: '50148621'
+    })
+  })
+})

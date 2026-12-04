@@ -452,8 +452,12 @@ export function getAccessPoint(
       }>
     })
     .then((payload) => {
-      const fields =
-        payload.results?.[0]?.record?.fields ?? payload.results?.[0]?.fields
+      // The records API answers with the fields FLAT on the result
+      // ({"accisexit":"true","accgeopoint":{...}}); older snapshots nest
+      // them under record.fields — read both shapes through one loose view.
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const result: any = payload.results?.[0]
+      const fields = result?.record?.fields ?? result?.fields ?? result
       const point = fields?.accgeopoint
       if (!point || point.lat == null || point.lon == null) return null
       return {
@@ -510,6 +514,7 @@ export function getZoneArrets(
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
       return response.json() as Promise<{
         results?: Array<{
+          arrid?: string | number
           fields?: { arrid?: string | number }
           record?: { fields?: { arrid?: string | number } }
         }>
@@ -518,7 +523,13 @@ export function getZoneArrets(
     .then((payload) => {
       const ids = new Set<string>()
       for (const result of payload.results || []) {
-        const arrId = result.record?.fields?.arrid ?? result.fields?.arrid
+        // The records API answers with arrid FLAT on the result
+        // ({"arrid":"473919"}); older snapshots nest it under fields —
+        // read both. The nested-only read made every zone resolve to an
+        // empty list, silently breaking the RER/Transilien direction and
+        // connection joins.
+        const arrId =
+          result.arrid ?? result.record?.fields?.arrid ?? result.fields?.arrid
         if (arrId != null && arrId !== '') ids.add(String(arrId))
       }
       return Array.from(ids)
