@@ -15,6 +15,12 @@ export interface LegAdvices {
   /** Where to stand on the boarding platform, for the rider's exit. */
   board?: CarriagePositionAdvice
   fromName?: string
+  /**
+   * The leg's index in itinerary.legs: how the advice is attached to its leg
+   * (per-leg integration in the copied text and the printed view), not
+   * listed in a summary block at the end.
+   */
+  legIndex: number
   line?: string
   toName?: string
 }
@@ -42,6 +48,7 @@ export function useLegCarriageAdvices(
     let pending = legs.length
     const collected: LegAdvices[] = legs.map((leg: Leg) => ({
       fromName: leg.from?.name,
+      legIndex: (itinerary?.legs || []).indexOf(leg),
       line: leg.routeShortName,
       toName: leg.to?.name
     }))
@@ -121,77 +128,39 @@ export function carriageAdviceMessageId(
 }
 
 /**
- * The advices as plain localized text lines, one per documented leg — the
- * format the copy-as-text button appends to the itinerary text and the
- * printable view lists under the itinerary.
+ * One leg's positionnement advice as plain localized text lines — the format
+ * the copy-as-text button and the printed view attach to the leg itself
+ * (per-leg integration, rider request 2026-12-04: a summary block appended at
+ * the end of the text made the advice impractical to read along the steps).
  */
-export function carriageAdviceTextLines(
+export function carriageAdviceLinesForLeg(
   intl: ReturnType<typeof useIntl>,
-  advices: LegAdvices[]
+  entry: LegAdvices
 ): string[] {
   const lines: string[] = []
-  for (const entry of advices) {
-    const pieces: string[] = []
-    const boardId = carriageAdviceMessageId(entry.board, 'board')
-    if (boardId) {
-      pieces.push(
-        `${intl.formatMessage(
-          { id: 'components.CarriagePositionAdvice.boardAt' },
-          { station: entry.fromName }
-        )} ${intl.formatMessage(
-          { id: boardId },
-          { carriage: entry.board?.carriageNumber || undefined }
-        )}`
-      )
-    }
-    const alightId = carriageAdviceMessageId(entry.alight, 'alight')
-    if (alightId) {
-      pieces.push(
-        `${intl.formatMessage(
-          { id: 'components.CarriagePositionAdvice.alightAt' },
-          { station: entry.toName }
-        )} ${intl.formatMessage(
-          { id: alightId },
-          { carriage: entry.alight?.carriageNumber || undefined }
-        )}`
-      )
-    }
-    if (pieces.length > 0) {
-      lines.push(`${entry.line} — ${pieces.join(' · ')}`)
-    }
+  const boardId = carriageAdviceMessageId(entry.board, 'board')
+  if (boardId) {
+    lines.push(
+      `${intl.formatMessage(
+        { id: 'components.CarriagePositionAdvice.boardAt' },
+        { station: entry.fromName }
+      )} ${intl.formatMessage(
+        { id: boardId },
+        { carriage: entry.board?.carriageNumber || undefined }
+      )}`
+    )
+  }
+  const alightId = carriageAdviceMessageId(entry.alight, 'alight')
+  if (alightId) {
+    lines.push(
+      `${intl.formatMessage(
+        { id: 'components.CarriagePositionAdvice.alightAt' },
+        { station: entry.toName }
+      )} ${intl.formatMessage(
+        { id: alightId },
+        { carriage: entry.alight?.carriageNumber || undefined }
+      )}`
+    )
   }
   return lines
-}
-
-/**
- * The printable and copyable summary of a trip's positionnement advices:
- * one line per documented transit leg.
- */
-export default function CarriageAdvicesBlock({
-  itinerary
-}: {
-  itinerary?: Itinerary | null
-}): JSX.Element | null {
-  const intl = useIntl()
-  const advices = useLegCarriageAdvices(itinerary)
-  const lines = carriageAdviceTextLines(intl, advices)
-  if (lines.length === 0) return null
-  return (
-    <div className="carriage-advices">
-      <h3>
-        {intl.formatMessage(
-          {
-            defaultMessage: 'Where to stand in the train',
-            id: 'components.CarriagePositionAdvice.summaryTitle'
-          },
-          undefined
-        )}
-      </h3>
-      <ul>
-        {lines.map((line) => (
-          <li key={line}>{line}</li>
-        ))}
-      </ul>
-    </div>
-  )
 }

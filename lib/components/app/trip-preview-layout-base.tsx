@@ -5,8 +5,6 @@ import { Itinerary } from '@opentripplanner/types'
 import { Map } from '@styled-icons/fa-solid/Map'
 import { Print } from '@styled-icons/fa-solid/Print'
 import { Times } from '@styled-icons/fa-solid/Times'
-// @ts-expect-error not typescripted yet
-import PrintableItinerary from '@opentripplanner/printable-itinerary'
 import React, { Component, ReactNode } from 'react'
 import styled from 'styled-components'
 
@@ -19,8 +17,8 @@ import { AppReduxState } from '../../util/state-types'
 import { ComponentContext } from '../../util/contexts'
 import { grey } from '../util/colors'
 import { IconWithText } from '../util/styledIcon'
-import CarriageAdvicesBlock from '../narrative/carriage-advices'
 import PageTitle from '../util/page-title'
+import PrintableItineraryWithAdvices from '../narrative/printable-itinerary-with-advices'
 import SpanWithSpace from '../util/span-with-space'
 import TripDetails from '../narrative/connected-trip-details'
 
@@ -160,12 +158,11 @@ class TripPreviewLayoutBase extends Component<Props, State> {
         {/* The main itinerary body */}
         {itinerary && (
           <ItineraryContainer>
-            <PrintableItinerary
+            <PrintableItineraryWithAdvices
               config={config}
               itinerary={itinerary}
               LegIcon={LegIcon}
             />
-            <CarriageAdvicesBlock itinerary={itinerary} />
             <TripDetails className="percy-hide" itinerary={itinerary} />
           </ItineraryContainer>
         )}
