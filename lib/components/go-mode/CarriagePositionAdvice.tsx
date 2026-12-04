@@ -22,12 +22,17 @@ interface Props {
   kind: 'alight' | 'board'
   /** The route short name, e.g. "9" for métro line 9. */
   line?: string
-  /** The station where the rider boards (board) or gets off (alight). */
+  /**
+   * The station the advice is keyed on in the IDFM referential
+   * (positionnement-dans-la-rame): from_name is the ALIGHT station — where
+   * the rider gets off — for both kinds, because the referential answers
+   * "where in the train to be to come out by your exit at that station".
+   */
   station?: string
   /**
-   * The destinations to try, in order, when looking up the advice: for
-   * boarding, the rider's alight stop first (be positioned for the exit),
-   * then the headsign; for alighting, the station's own exit.
+   * The destinations to try, in order, when looking up the advice: the
+   * alight stop's own exit (named like the station), then anything else the
+   * caller can offer (e.g. the headsign) as a secondary guess.
    */
   targets?: Array<string | undefined>
 }

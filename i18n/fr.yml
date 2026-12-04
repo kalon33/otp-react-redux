@@ -515,6 +515,7 @@ components:
     busLabel: "Bus {label}"
     busNotBroadcasting: "Bus pas encore localisé — prévu à {time}"
     busNotBroadcastingWaiting: "Le bus n'émet pas encore sa position"
+    carriageOccupancy: "La moins chargée : voiture {carriage} ({percent} % occupée)"
     changeBusReady: "Changer de bus"
     chooseBusCancel: "Annuler"
     chooseBusDistance: "{distance} m"

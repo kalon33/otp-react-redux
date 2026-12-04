@@ -14,6 +14,24 @@ export function createDebugLogMiddleware() {
 
 export function installGlobalErrorCapture() {}
 
+export function isDebugLogEnabled() {
+  return false
+}
+
+export function getBuildInfo() {
+  return 'test-build'
+}
+
+export function shouldShowDiagnosticsNotice() {
+  return false
+}
+
+export function acknowledgeDiagnosticsNotice() {}
+
+export function currentSessionId() {
+  return 'test-session'
+}
+
 /**
  * Recorded rather than dropped, so a test can assert that a caught render
  * error is reported (lib/components/util/error-boundary.tsx).

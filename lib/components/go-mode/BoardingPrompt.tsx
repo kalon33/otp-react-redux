@@ -43,9 +43,12 @@ const DEFAULT_ROUTE_COLOR = '#771473'
 const DEFAULT_ROUTE_TEXT_COLOR = '#ffffff'
 
 /** Fleet numbers are feed-prefixed internally ("1:8140"); the rider reads the
- * number off the bus. Same rule AlightRecommendation applies to its badge. */
-const fleetNumber = (vehicleId: string): string =>
-  vehicleId.split(':').pop() || vehicleId
+ * number off the bus. Same rule AlightRecommendation applies to its badge.
+ * Null-guarded: a feed position without a vehicle id or label must not take
+ * the whole sheet down with it (rider report 2026-12-04 — an unguarded
+ * .split on undefined here crashes the render to the app error boundary). */
+const fleetNumber = (vehicleId?: string | null): string =>
+  vehicleId ? String(vehicleId).split(':').pop() || String(vehicleId) : '—'
 
 interface Props {
   confirmOnboardRoute: (routeId: string) => void
@@ -77,7 +80,9 @@ const BoardingPrompt = ({
   /** NB/SB/EB/WB as a word. Anything unexpected is passed through as-is
    * rather than dropped — a raw code still beats no direction at all. */
   const directionLabel = (code?: string | null): string | null => {
-    if (!code) return null
+    // Not every feed/sidecar answer carries a string direction; a numeric or
+    // otherwise typed value must pass through, not crash the sheet.
+    if (!code || typeof code !== 'string') return null
     const messages: Record<string, string> = {
       EB: intl.formatMessage({
         defaultMessage: 'Eastbound',
@@ -171,7 +176,13 @@ const BoardingPrompt = ({
                     defaultMessage: '{distance} m',
                     id: 'components.GoMode.chooseBusDistance'
                   },
-                  { distance: Math.round(vehicle.distanceMeters) }
+                  {
+                    distance:
+                      Number.isFinite(vehicle.distanceMeters) &&
+                      vehicle.distanceMeters != null
+                        ? Math.round(vehicle.distanceMeters)
+                        : 0
+                  }
                 )
               ]
                 .filter(Boolean)
@@ -224,7 +235,9 @@ const BoardingPrompt = ({
                   id: 'components.GoMode.vehicleDetail'
                 },
                 {
-                  distance: Math.round(vehicle.distanceMeters),
+                  distance: Number.isFinite(vehicle.distanceMeters)
+                    ? Math.round(vehicle.distanceMeters)
+                    : 0,
                   label: vehicle.label || vehicle.vehicleId,
                   stop: vehicle.nextStopName
                 }
@@ -235,7 +248,9 @@ const BoardingPrompt = ({
                   id: 'components.GoMode.vehicleDistance'
                 },
                 {
-                  distance: Math.round(vehicle.distanceMeters),
+                  distance: Number.isFinite(vehicle.distanceMeters)
+                    ? Math.round(vehicle.distanceMeters)
+                    : 0,
                   label: vehicle.label || vehicle.vehicleId
                 }
               )}

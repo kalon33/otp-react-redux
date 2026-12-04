@@ -57,6 +57,50 @@ import {
 import GoModeCarriagePositionAdvice from './CarriagePositionAdvice'
 import RealtimeTime from './RealtimeTime'
 
+/**
+ * The least crowded carriage of a live vehicle, from the GTFS-RT
+ * per-carriage occupancy (occupancyPercentage: how full that carriage is).
+ * Null when the feed publishes no occupancy for this vehicle's carriages —
+ * the caller renders nothing rather than a guess.
+ */
+function leastBusyCarriage(
+  vehicle?: {
+    carriages?: Array<{
+      carriageSequence?: number | null
+      id?: string | null
+      label?: string | null
+      occupancyPercentage?: number | null
+      occupancyStatus?: string | null
+    } | null>
+  } | null
+): {
+  label: string | null
+  occupancyPercentage: number | null
+} | null {
+  const withPercentage = (vehicle?.carriages || [])
+    .filter(
+      (c) =>
+        c &&
+        typeof c.occupancyPercentage === 'number' &&
+        Number.isFinite(c.occupancyPercentage)
+    )
+    .map((c) => ({
+      label:
+        c?.label ??
+        (c?.carriageSequence != null
+          ? String(c.carriageSequence)
+          : c?.id ?? null),
+      occupancyPercentage: c?.occupancyPercentage ?? null
+    }))
+  if (withPercentage.length === 0) return null
+  return withPercentage.reduce((best, cur) =>
+    (cur.occupancyPercentage ?? Infinity) <
+    (best.occupancyPercentage ?? Infinity)
+      ? cur
+      : best
+  )
+}
+
 interface Props {
   advanceToLeg: (legIndex: number) => void
   emptyPolls: number
@@ -313,6 +357,22 @@ const TransitProgress = ({
               />
             </RouteDirection>
           )}
+        {/* Live crowding of the same vehicle (GTFS-RT per-carriage
+            occupancy). With the placement advice from the IDFM referential
+            this is what tells the rider WHERE on the platform to be — the
+            least busy carriage — before the train arrives. */}
+        {leastBusyCarriage(tripVehicle) && (
+          <RouteDirection>
+            <FormattedMessage
+              defaultMessage="Least busy: car {carriage} ({percent}% full)"
+              id="components.GoMode.carriageOccupancy"
+              values={{
+                carriage: leastBusyCarriage(tripVehicle)?.label ?? '—',
+                percent: leastBusyCarriage(tripVehicle)?.occupancyPercentage
+              }}
+            />
+          </RouteDirection>
+        )}
         {waitCountdown && (
           <NavHero>
             <RealtimeTime live={boardTime.realtime}>
@@ -350,14 +410,20 @@ const TransitProgress = ({
         )}
         {/* Standing on the platform: where to stand in the incoming train
             to reach the exit or connection at the rider's alight stop more
-            easily (IDFM positionnement-dans-la-rame referential). Shown only
-            when the referential documents this (line, station, destination)
-            combination — outside the métro/RER network this renders nothing. */}
+            easily (IDFM positionnement-dans-la-rame referential). The
+            referential is keyed on the ALIGHT station — from_name is the
+            station where the rider gets off and to_name the exit or
+            connection they take THERE — so the lookup names the alight stop
+            for both, not the boarding stop (which matched nothing, rider
+            report 2026-12-04: no placement advice anywhere). Shown only when
+            the referential documents the (line, station, destination)
+            combination — outside the métro/RER network this renders
+            nothing. */}
         {waiting && (
           <GoModeCarriagePositionAdvice
             kind="board"
             line={leg.routeShortName}
-            station={leg.from?.name}
+            station={leg.to?.name}
             targets={[leg.to?.name, headsign]}
           />
         )}

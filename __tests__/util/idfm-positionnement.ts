@@ -156,6 +156,54 @@ describe('util > idfm-positionnement', () => {
     })
   })
 
+  // The IDFM portal's live export (rider report 2026-12-04): the CSV is
+  // SEMICOLON-delimited. A comma-only parser read each row as one field and
+  // the referential degraded to nothing — no placement advice, no train
+  // length, anywhere in the app (métro 6 / RER C / T12 trip).
+  describe('the live semicolon export', () => {
+    // Real rows from the live dataset (line 6 at Picpus and Bercy).
+    const LIVE_CSV = [
+      'from_type;from_id;from_name;line_id;line_name;to_type;to_id;to_name;position_average;position;position_max;equipment_type',
+      'stop_point;462969;Picpus;C01376;6;stop_point;21919;46 avenue de Saint-Mand\u00e9;Arri\u00e8re;5;5;',
+      'stop_point;463060;Picpus;C01376;6;stop_point;21959;46 avenue de Saint-Mand\u00e9;Avant;1;5;',
+      'stop_point;22097;Bercy;C01378;6;stop_point;22010;Bercy;Arri\u00e8re;5;5;',
+      'stop_point;22097;Bercy;C01378;6;stop_point;22011;Bercy;Avant;1;5;'
+    ].join('\n')
+
+    it('parses the semicolon export into advice and train lengths', () => {
+      const index = parseReferentialCsv(LIVE_CSV)
+      // Boarding at Picpus on line 6, headed for the Saint-Mandé exit.
+      const advice = index.advice.get(
+        [
+          normalizeStationName('6'),
+          normalizeStationName('Picpus'),
+          normalizeStationName('46 avenue de Saint-Mandé')
+        ].join('|')
+      )
+      expect(advice).toBeDefined()
+      expect(['Avant', 'Milieu', 'Arrière']).toContain(advice?.position)
+      expect(advice?.carriageCount).toBe(5)
+      // The alight lookup at Bercy (its own exit) matches too.
+      const alight = index.advice.get(
+        [
+          normalizeStationName('6'),
+          normalizeStationName('Bercy'),
+          normalizeStationName('Bercy')
+        ].join('|')
+      )
+      expect(alight).toBeDefined()
+      // The line's train length is read from position_max.
+      expect(index.carriageCountByLine.get(normalizeStationName('6'))).toBe(5)
+    })
+
+    it('sniffs the delimiter per file from the header', () => {
+      expect(parseCsvLine('a;b;c')).toEqual(['a', 'b', 'c'])
+      expect(parseCsvLine('a,b,c')).toEqual(['a', 'b', 'c'])
+      // Quoted semicolons must not flip the sniff.
+      expect(parseCsvLine('"a;b",c')).toEqual(['a;b', 'c'])
+    })
+  })
+
   // Reference the imported functions so static imports are used, not just the
   // per-test fresh copies (both come from the same module file).
   it('exports the documented URL and helpers', () => {

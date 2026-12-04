@@ -37,9 +37,14 @@ export default function LegCarriageDetails({ leg }: Props): JSX.Element | null {
 
   useEffect(() => {
     let active = true
-    const station = leg.from?.name
-    // The destination that matters here is the rider's own exit: the advice
-    // positions them on the platform for where they get off this leg.
+    // The referential (IDFM positionnement-dans-la-rame) is keyed on the
+    // ALIGHT station: from_name is the station where the rider gets off,
+    // to_name the exit or connection they take there. So both the lookup's
+    // station and its destination name the leg's alight stop — keying on
+    // the boarding stop (the previous bug, rider report 2026-12-04)
+    // matched nothing and the advice never rendered in the itinerary
+    // details either.
+    const station = leg.to?.name
     const destination = leg.to?.name
     getPositionnementAdvice({ destination, line: leg.routeShortName, station })
       .then((result) => {

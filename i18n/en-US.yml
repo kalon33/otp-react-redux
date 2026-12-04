@@ -504,6 +504,7 @@ components:
     busLabel: Bus {label}
     busNotBroadcasting: Bus not broadcasting yet — scheduled {time}
     busNotBroadcastingWaiting: Bus not broadcasting yet
+    carriageOccupancy: 'Least busy: car {carriage} ({percent}% full)'
     changeBusReady: Change bus
     chooseBus: Choose bus
     chooseBusCancel: Cancel

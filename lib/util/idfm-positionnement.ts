@@ -62,9 +62,36 @@ function adviceKey(line: string, station: string, destination: string): string {
 }
 
 /**
- * Parses a single CSV line, honoring double-quoted fields.
+ * The IDFM portal's CSV export is SEMICOLON-delimited
+ * ("from_type;from_id;from_name;…", the French decimal convention) — a parser
+ * hardcoded to commas read every row as a single field, so every lookup came
+ * back empty and the whole referential silently degraded to nothing (rider
+ * report 2026-12-04: no placement advice anywhere on métro 6 / RER C / T12).
+ * Sniffs the delimiter from a line, outside double quotes: more ';' than ','
+ * means the semicolon export, else the comma variant.
  */
-export function parseCsvLine(line: string): string[] {
+export function detectCsvDelimiter(line: string): ';' | ',' {
+  // Outside quotes: the French CSV export carries ';' between every field
+  // and no commas, while a comma export carries none.
+  let semicolons = 0
+  let commas = 0
+  let inQuotes = false
+  for (const char of line) {
+    if (char === '"') inQuotes = !inQuotes
+    else if (!inQuotes) {
+      if (char === ';') semicolons++
+      else if (char === ',') commas++
+    }
+  }
+  return semicolons > commas ? ';' : ','
+}
+
+/**
+ * Parses a single CSV line, honoring double-quoted fields and the dataset's
+ * own delimiter (see detectCsvDelimiter).
+ */
+export function parseCsvLine(line: string, delimiter?: string): string[] {
+  const sniffed = delimiter ?? detectCsvDelimiter(line)
   const fields: string[] = []
   let current = ''
   let inQuotes = false
@@ -83,7 +110,7 @@ export function parseCsvLine(line: string): string[] {
       }
     } else if (char === '"') {
       inQuotes = true
-    } else if (char === ',') {
+    } else if (char === sniffed) {
       fields.push(current)
       current = ''
     } else {
@@ -101,7 +128,12 @@ export function parseReferentialCsv(csv: string): ReferentialIndex {
   const lines = csv.split(/\r?\n/).filter((line) => line.length > 0)
   if (lines.length < 2) return EMPTY_REFERENTIAL
 
-  const headers = parseCsvLine(lines[0]).map((header) => header.trim())
+  // The delimiter is a property of the whole file: sniff it from the header
+  // once and use it for every row, so one odd row cannot flip the parse.
+  const sniffedDelimiter = detectCsvDelimiter(lines[0])
+  const headers = parseCsvLine(lines[0], sniffedDelimiter).map((header) =>
+    header.trim()
+  )
   const column = (name: string): number => headers.indexOf(name)
 
   const fromNameIndex = column('from_name')
@@ -123,7 +155,7 @@ export function parseReferentialCsv(csv: string): ReferentialIndex {
   const carriageCountByLine = new Map<string, number>()
 
   for (const line of lines.slice(1)) {
-    const fields = parseCsvLine(line)
+    const fields = parseCsvLine(line, sniffedDelimiter)
     const lineName = fields[lineNameIndex]
     const fromName = fields[fromNameIndex]
     const toName = fields[toNameIndex]
