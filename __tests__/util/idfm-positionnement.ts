@@ -1,6 +1,7 @@
 import {
   getLineCarriageCount,
   getPositionnementReferential,
+  idfmReferenceStopId,
   normalizeStationName,
   parseCsvLine,
   parseReferentialCsv,
@@ -201,6 +202,84 @@ describe('util > idfm-positionnement', () => {
       expect(parseCsvLine('a,b,c')).toEqual(['a', 'b', 'c'])
       // Quoted semicolons must not flip the sniff.
       expect(parseCsvLine('"a;b",c')).toEqual(['a;b', 'c'])
+    })
+  })
+
+  // The export carries one row PER DIRECTION with no direction column: only
+  // from_id tells them apart, because each direction's platform is its own
+  // arrêt de référence (live check on arrets-lignes: métro 6 at Bercy is
+  // IDFM:22178 for one direction, IDFM:463128 for the other — the very ids
+  // the referential's from_id uses). The join on the alight platform's id
+  // gives the rider the row written for the direction they ride.
+  describe('the direction join (arrêt de référence)', () => {
+    const DIRECTION_CSV = [
+      'from_type;from_id;from_name;line_id;line_name;to_type;to_id;to_name;position_average;position;position_max;equipment_type',
+      'stop_point;22178;Bercy;C01378;6;stop_point;22010;Bercy;Arrière;5;5;',
+      'stop_point;463128;Bercy;C01378;6;stop_point;22011;Bercy;Avant;1;5;'
+    ].join('\n')
+
+    it('extracts the arrêt de référence number of GTFS ids', () => {
+      expect(idfmReferenceStopId('IDFM:22178')).toBe('22178')
+      expect(idfmReferenceStopId('22178')).toBe('22178')
+      // RER/Transilien stop places carry no arrêt de référence.
+      expect(idfmReferenceStopId('IDFM:monomodalStopPlace:58728')).toBeNull()
+      expect(idfmReferenceStopId(undefined)).toBeNull()
+      expect(idfmReferenceStopId('')).toBeNull()
+    })
+
+    it('uses the platform row when the alight platform is named, the first row otherwise', async () => {
+      const util = freshUtil()
+      const fetchMock = jest
+        .fn()
+        .mockResolvedValue({ ok: true, status: 200, text: () => DIRECTION_CSV })
+      // @ts-expect-error partial fetch Response
+      global.fetch = fetchMock
+
+      const AVANT = { carriageCount: 5, carriageNumber: 1, position: 'Avant' }
+      const ARRIERE = {
+        carriageCount: 5,
+        carriageNumber: 5,
+        position: 'Arrière'
+      }
+
+      // Each direction's platform gets its own row's advice.
+      expect(
+        await util.getPositionnementAdvice({
+          destination: 'Bercy',
+          line: '6',
+          platformId: 'IDFM:463128',
+          station: 'Bercy'
+        })
+      ).toEqual(AVANT)
+      expect(
+        await util.getPositionnementAdvice({
+          destination: 'Bercy',
+          line: '6',
+          platformId: 'IDFM:22178',
+          station: 'Bercy'
+        })
+      ).toEqual(ARRIERE)
+
+      // Without a platform id the first row wins — the documented direction
+      // ambiguity of the name-keyed export.
+      expect(
+        await util.getPositionnementAdvice({
+          destination: 'Bercy',
+          line: '6',
+          station: 'Bercy'
+        })
+      ).toEqual(ARRIERE)
+
+      // A stop place id (RER/Transilien) has no arrêt de référence: fallback.
+      expect(
+        await util.getPositionnementAdvice({
+          destination: 'Bercy',
+          line: '6',
+          platformId: 'IDFM:monomodalStopPlace:58728',
+          station: 'Bercy'
+        })
+      ).toEqual(ARRIERE)
+      expect(fetchMock).toHaveBeenCalledTimes(1)
     })
   })
 

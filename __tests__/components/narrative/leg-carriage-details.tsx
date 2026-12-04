@@ -37,6 +37,7 @@ const messages = (() => {
 const LIVE_CSV = [
   'from_type;from_id;from_name;line_id;line_name;to_type;to_id;to_name;position_average;position;position_max;equipment_type',
   'stop_point;22178;Bercy;C01378;6;stop_point;22010;Bercy;Arrière;5;5;',
+  'stop_point;463128;Bercy;C01378;6;stop_point;22011;Bercy;Avant;1;5;',
   'stop_point;22167;Picpus;C01376;6;access_point;50148052;46 avenue de Saint-Mandé;Avant;1;5;'
 ].join('\n')
 
@@ -88,6 +89,34 @@ describe('components > narrative > leg carriage details', () => {
       'through the carriages at the back of the train (car 5)'
     )
     // The line's train length (position_max of the semicolon export).
+    expect(text).toContain('Train of 5 carriages')
+    wrapper.unmount()
+  })
+
+  it('picks the direction row matching the alight platform, not the first row', async () => {
+    const { wrapper } = mockWithProvider(
+      LegCarriageDetails,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      {
+        leg: {
+          from: { name: 'Picpus' },
+          routeShortName: '6',
+          // The alight platform's GTFS id names the direction: IDFM:463128
+          // is Bercy's other-direction platform, whose row says car 1 at
+          // the front — not the first row's car 5 at the back.
+          to: { name: 'Bercy', stop: { gtfsId: 'IDFM:463128' } }
+        }
+      } as any,
+      getMockInitialState(),
+      messages
+    )
+    await flushPromises()
+    wrapper.update()
+    const text = wrapper.text()
+    expect(text).toContain('Get off at Bercy:')
+    expect(text).toContain(
+      'through the carriages at the front of the train (car 1)'
+    )
     expect(text).toContain('Train of 5 carriages')
     wrapper.unmount()
   })

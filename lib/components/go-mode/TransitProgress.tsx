@@ -424,6 +424,7 @@ const TransitProgress = ({
             kind="board"
             line={leg.routeShortName}
             liveCarriageCount={tripVehicle?.carriageCount ?? null}
+            platformId={leg.to?.stop?.gtfsId ?? leg.to?.stopId ?? null}
             station={leg.to?.name}
             targets={[leg.to?.name, headsign]}
           />
@@ -587,6 +588,7 @@ const TransitProgress = ({
               kind="alight"
               line={leg.routeShortName}
               liveCarriageCount={tripVehicle?.carriageCount ?? null}
+              platformId={leg.to?.stop?.gtfsId ?? leg.to?.stopId ?? null}
               station={leg.to?.name}
               targets={[leg.to?.name]}
             />

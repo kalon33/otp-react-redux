@@ -31,6 +31,14 @@ interface Props {
    */
   liveCarriageCount?: number | null
   /**
+   * The alight stop's GTFS id (leg.to.stop.gtfsId, or the legacy leg.to
+   * stopId): when it is an IDFM arrêt de référence (each direction's
+   * platform has its own, and the referential's from_id names it), the
+   * direction-correct row is used instead of whichever row the export
+   * happened to list first.
+   */
+  platformId?: string | null
+  /**
    * The station the advice is keyed on in the IDFM referential
    * (positionnement-dans-la-rame): from_name is the ALIGHT station — where
    * the rider gets off — for both kinds, because the referential answers
@@ -56,6 +64,7 @@ const GoModeCarriagePositionAdvice = ({
   kind,
   line,
   liveCarriageCount,
+  platformId,
   station,
   targets
 }: Props) => {
@@ -80,6 +89,7 @@ const GoModeCarriagePositionAdvice = ({
       getPositionnementAdvice({
         destination: candidateTargets[index],
         line,
+        platformId,
         station
       })
         .then((result) => {
@@ -95,7 +105,7 @@ const GoModeCarriagePositionAdvice = ({
     return () => {
       active = false
     }
-  }, [line, station, targetsKey])
+  }, [line, platformId, station, targetsKey])
 
   if (!advice) return null
 

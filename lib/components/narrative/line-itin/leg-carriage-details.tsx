@@ -48,7 +48,16 @@ export default function LegCarriageDetails({ leg }: Props): JSX.Element | null {
     // details either.
     const station = leg.to?.name
     const destination = leg.to?.name
-    getPositionnementAdvice({ destination, line: leg.routeShortName, station })
+    // The alight platform's GTFS id names the direction (each direction's
+    // platform has its own arrêt de référence, which the referential's
+    // from_id uses), so the advice matches the direction the rider rides.
+    const platformId = leg.to?.stop?.gtfsId ?? leg.to?.stopId ?? null
+    getPositionnementAdvice({
+      destination,
+      line: leg.routeShortName,
+      platformId,
+      station
+    })
       .then((result) => {
         if (active) setAlightAdvice(result)
       })

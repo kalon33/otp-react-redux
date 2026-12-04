@@ -63,6 +63,10 @@ export function useLegCarriageAdvices(
       getPositionnementAdvice({
         destination: leg.to?.name,
         line: leg.routeShortName,
+        // The alight platform's GTFS id names the direction (each direction's
+        // platform has its own arrêt de référence, which the referential's
+        // from_id uses), so the advice matches the direction the rider rides.
+        platformId: leg.to?.stop?.gtfsId ?? leg.to?.stopId ?? null,
         station: leg.to?.name
       })
         .then((advice) => {

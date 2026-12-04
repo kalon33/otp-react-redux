@@ -27,11 +27,14 @@ export interface CarriagePositionAdvice {
 
 interface ReferentialIndex {
   advice: Map<string, CarriagePositionAdvice>
+  /** Advice keyed on the ALIGHT PLATFORM's arrêt de référence id: "<fromId>|<name-key>". */
+  adviceByPlatform: Map<string, CarriagePositionAdvice>
   carriageCountByLine: Map<string, number>
 }
 
 const EMPTY_REFERENTIAL: ReferentialIndex = {
   advice: new Map(),
+  adviceByPlatform: new Map(),
   carriageCountByLine: new Map()
 }
 
@@ -136,6 +139,7 @@ export function parseReferentialCsv(csv: string): ReferentialIndex {
   )
   const column = (name: string): number => headers.indexOf(name)
 
+  const fromIdIndex = column('from_id')
   const fromNameIndex = column('from_name')
   const lineNameIndex = column('line_name')
   const toNameIndex = column('to_name')
@@ -152,6 +156,7 @@ export function parseReferentialCsv(csv: string): ReferentialIndex {
   }
 
   const advice = new Map<string, CarriagePositionAdvice>()
+  const adviceByPlatform = new Map<string, CarriagePositionAdvice>()
   const carriageCountByLine = new Map<string, number>()
 
   for (const line of lines.slice(1)) {
@@ -176,17 +181,29 @@ export function parseReferentialCsv(csv: string): ReferentialIndex {
       positionAverage === 'Milieu' ||
       positionAverage === 'Arrière'
     if (!isKnownPosition) continue
+    const position = positionAverage as CarriagePositionAdvice['position']
+    const parsedAdvice: CarriagePositionAdvice = {
+      carriageCount: carriageCount || 0,
+      carriageNumber: parseInt(fields[positionIndex], 10) || 0,
+      position
+    }
     const key = adviceKey(lineName, fromName, toName)
     if (!advice.has(key)) {
-      advice.set(key, {
-        carriageCount: carriageCount || 0,
-        carriageNumber: parseInt(fields[positionIndex], 10) || 0,
-        position: positionAverage
-      })
+      advice.set(key, parsedAdvice)
+    }
+    // The direction-correct index: GTFS IDFM names each direction's platform
+    // with its own arrêt de référence (métro 6 at Bercy: IDFM:22178 for one
+    // direction, IDFM:463128 for the other), and from_id IS that arrêt's id —
+    // so a rider whose leg names the platform gets the row written for the
+    // direction that platform serves, not whichever row the CSV happened to
+    // list first (the name-keyed map above cannot tell the directions apart).
+    const fromId = fromIdIndex >= 0 ? fields[fromIdIndex] : undefined
+    if (fromId && !adviceByPlatform.has(`${fromId}|${key}`)) {
+      adviceByPlatform.set(`${fromId}|${key}`, parsedAdvice)
     }
   }
 
-  return { advice, carriageCountByLine }
+  return { advice, adviceByPlatform, carriageCountByLine }
 }
 
 /**
@@ -216,23 +233,51 @@ export function getPositionnementReferential(
 }
 
 /**
- * Looks up where to stand on the platform to board the given line at the given
- * station and reach the given destination (typically the departure headsign).
- * Resolves to undefined when the referential has no matching entry.
+ * The arrêt de référence number of an IDFM GTFS stop id, when the stop IS one
+ * ("IDFM:22178" — métro/bus/tram platforms; the RER/Transilien stop places are
+ * "IDFM:monomodalStopPlace:…" and do not carry one). The referential's from_id
+ * is that number, which is how the direction of a positionnement row is told:
+ * each direction's platform has its own arrêt de référence.
  */
-export function getPositionnementAdvice({
+export function idfmReferenceStopId(gtfsId?: string | null): string | null {
+  const match = /^(?:IDFM:)?(\d+)$/.exec(String(gtfsId || '').trim())
+  return match ? match[1] : null
+}
+
+/**
+ * Looks up where to stand in the train to come out by the given exit at the
+ * given alight station. Resolves to undefined when the referential has no
+ * matching entry.
+ *
+ * `platformId` is the alight stop's GTFS id: when it is an IDFM arrêt de
+ * référence (métro/bus/tram), the direction-correct row is used — each
+ * direction's platform has its own arrêt id and the referential's from_id
+ * names it. Without it (or for a stop place, RER/Transilien), the
+ * name-keyed lookup runs and, when the referential carries one row per
+ * direction, the first row wins — the direction ambiguity of the export.
+ */
+export async function getPositionnementAdvice({
   destination,
   line,
+  platformId,
   station
 }: {
   destination?: string
   line?: string
+  /** The alight stop's GTFS id (leg.to.stop.id / legacy stopId). */
+  platformId?: string | null
   station?: string
 }): Promise<CarriagePositionAdvice | undefined> {
-  if (!line || !station || !destination) return Promise.resolve(undefined)
-  return getPositionnementReferential().then((referential) =>
-    referential.advice.get(adviceKey(line, station, destination))
-  )
+  if (!line || !station || !destination) return undefined
+  const referential = await getPositionnementReferential()
+  const fromId = idfmReferenceStopId(platformId)
+  if (fromId) {
+    const byPlatform = referential.adviceByPlatform.get(
+      `${fromId}|${adviceKey(line, station, destination)}`
+    )
+    if (byPlatform) return byPlatform
+  }
+  return referential.advice.get(adviceKey(line, station, destination))
 }
 
 /**
