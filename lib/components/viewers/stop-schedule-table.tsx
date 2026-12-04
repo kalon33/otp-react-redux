@@ -94,7 +94,7 @@ class StopScheduleTable extends Component<{
   }
 
   render(): JSX.Element {
-    const { date, homeTimezone, showBlockIds, stopData, stopName } = this.props
+    const { date, homeTimezone, showBlockIds, stopData } = this.props
     // Show loading spinner if times are still being fetched.
     if (stopData.fetchStatus === FETCH_STATUS.FETCHING) {
       return <Loading small />
@@ -182,9 +182,7 @@ class StopScheduleTable extends Component<{
                 <td>
                   {headsign}
                   <CarriagePositionAdviceBadge
-                    destination={headsign}
                     routeShortName={route?.shortName}
-                    stopName={stopName}
                   />
                 </td>
                 <TimeCell>

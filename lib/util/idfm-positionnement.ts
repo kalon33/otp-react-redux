@@ -16,6 +16,8 @@ export const POSITIONNEMENT_DANS_LA_RAME_URL =
 
 export type CarriagePosition = 'Avant' | 'Milieu' | 'Arrière'
 
+export type CarriageTargetType = 'access_point' | 'stop_point'
+
 export interface CarriagePositionAdvice {
   /** Total number of carriages of the line's trains (train length). */
   carriageCount: number
@@ -23,19 +25,29 @@ export interface CarriagePositionAdvice {
   carriageNumber: number
   /** Coarse position of the recommended carriage on the platform. */
   position: CarriagePosition
+  /** The exit or connection the row documents (to_* columns). */
+  targetId?: string
+  targetName?: string
+  targetType?: CarriageTargetType
 }
 
 interface ReferentialIndex {
   advice: Map<string, CarriagePositionAdvice>
   /** Advice keyed on the ALIGHT PLATFORM's arrêt de référence id: "<fromId>|<name-key>". */
   adviceByPlatform: Map<string, CarriagePositionAdvice>
+  /** Connection rows keyed on the CONNECTION platform's arrêt de référence id: "<toId>|<line>|<station>". */
+  adviceByTargetPlatform: Map<string, CarriagePositionAdvice>
   carriageCountByLine: Map<string, number>
+  /** Every documented target of a (line, alight station), target-typed. */
+  stationRows: Map<string, CarriagePositionAdvice[]>
 }
 
 const EMPTY_REFERENTIAL: ReferentialIndex = {
   advice: new Map(),
   adviceByPlatform: new Map(),
-  carriageCountByLine: new Map()
+  adviceByTargetPlatform: new Map(),
+  carriageCountByLine: new Map(),
+  stationRows: new Map()
 }
 
 let referentialPromise: Promise<ReferentialIndex> | null = null
@@ -127,6 +139,176 @@ export function parseCsvLine(line: string, delimiter?: string): string[] {
 /**
  * Parses the raw referential CSV content into the lookup index.
  */
+/** CSV column indices the parser and the row indexer share. */
+interface ReferentialColumns {
+  fromIdIndex: number
+  fromNameIndex: number
+  lineNameIndex: number
+  positionAverageIndex: number
+  positionIndex: number
+  positionMaxIndex: number
+  toIdIndex: number
+  toNameIndex: number
+  toTypeIndex: number
+}
+
+function referentialColumns(headers: string[]): ReferentialColumns | undefined {
+  const column = (name: string): number => headers.indexOf(name)
+  const columns: ReferentialColumns = {
+    fromIdIndex: column('from_id'),
+    fromNameIndex: column('from_name'),
+    lineNameIndex: column('line_name'),
+    positionAverageIndex: column('position_average'),
+    positionIndex: column('position'),
+    positionMaxIndex: column('position_max'),
+    toIdIndex: column('to_id'),
+    toNameIndex: column('to_name'),
+    toTypeIndex: column('to_type')
+  }
+  const required = [
+    columns.fromNameIndex,
+    columns.lineNameIndex,
+    columns.toNameIndex,
+    columns.positionAverageIndex
+  ]
+  return required.every((index) => index >= 0) ? columns : undefined
+}
+
+/** The row's advice and its keys, or undefined when the row must be skipped. */
+interface ParsedReferentialRow {
+  advice?: CarriagePositionAdvice
+  carriageCount: number
+  key: string
+  lineName: string
+  stationKey: string
+}
+
+function parseReferentialRow(
+  columns: ReferentialColumns,
+  fields: string[]
+): ParsedReferentialRow | undefined {
+  const lineName = fields[columns.lineNameIndex]
+  const fromName = fields[columns.fromNameIndex]
+  const toName = fields[columns.toNameIndex]
+  const positionAverage = fields[columns.positionAverageIndex]
+  if (!lineName || !fromName || !toName) return undefined
+  const carriageCount = parseInt(fields[columns.positionMaxIndex], 10)
+  const knownPositions = ['Avant', 'Milieu', 'Arrière']
+  const stationKey = [
+    normalizeStationName(lineName),
+    normalizeStationName(fromName)
+  ].join('|')
+  if (!knownPositions.includes(positionAverage)) {
+    return { carriageCount, key: '', lineName, stationKey }
+  }
+  const targetType: CarriageTargetType =
+    columns.toTypeIndex >= 0 && fields[columns.toTypeIndex] === 'stop_point'
+      ? 'stop_point'
+      : 'access_point'
+  const targetId =
+    columns.toIdIndex >= 0
+      ? String(parseInt(fields[columns.toIdIndex], 10) || '')
+      : ''
+  return {
+    advice: {
+      carriageCount: carriageCount || 0,
+      carriageNumber: parseInt(fields[columns.positionIndex], 10) || 0,
+      position: positionAverage as CarriagePosition,
+      targetId: targetId || undefined,
+      targetName: toName,
+      targetType
+    },
+    carriageCount,
+    key: adviceKey(lineName, fromName, toName),
+    lineName,
+    stationKey
+  }
+}
+
+/**
+ * Indexes one CSV row into the referential's lookup maps: the name-keyed
+ * advice (first row per (line, station, target name)), the per-station target
+ * rows, the direction-correct platform join (from_id) and the exact
+ * connection join (to_id of stop_point targets).
+ */
+/** The per-station target rows: one entry per documented target. */
+function indexStationRow(
+  index: ReferentialIndex,
+  parsed: ParsedReferentialRow,
+  parsedAdvice: CarriagePositionAdvice
+): void {
+  const rows = index.stationRows.get(parsed.stationKey) ?? []
+  const duplicateRow = rows.some(
+    (row) =>
+      row.targetId === parsedAdvice.targetId &&
+      row.targetName === parsedAdvice.targetName
+  )
+  if (!duplicateRow) {
+    index.stationRows.set(parsed.stationKey, [...rows, parsedAdvice])
+  }
+}
+
+/** The exact connection join: the row whose to_id is the platform the rider
+ * changes to — no name ambiguity. */
+function indexConnectionRow(
+  index: ReferentialIndex,
+  parsed: ParsedReferentialRow,
+  parsedAdvice: CarriagePositionAdvice
+): void {
+  if (
+    parsedAdvice.targetType === 'stop_point' &&
+    parsedAdvice.targetId &&
+    !index.adviceByTargetPlatform.has(
+      `${parsedAdvice.targetId}|${parsed.stationKey}`
+    )
+  ) {
+    index.adviceByTargetPlatform.set(
+      `${parsedAdvice.targetId}|${parsed.stationKey}`,
+      parsedAdvice
+    )
+  }
+}
+
+function indexReferentialRow(
+  index: ReferentialIndex,
+  columns: ReferentialColumns,
+  fields: string[]
+): void {
+  const parsed = parseReferentialRow(columns, fields)
+  if (!parsed) return
+  if (parsed.carriageCount >= 2) {
+    const normalizedLine = normalizeStationName(parsed.lineName)
+    index.carriageCountByLine.set(
+      normalizedLine,
+      Math.max(
+        index.carriageCountByLine.get(normalizedLine) ?? 0,
+        parsed.carriageCount
+      )
+    )
+  }
+  const parsedAdvice = parsed.advice
+  if (!parsedAdvice) return
+  if (!index.advice.has(parsed.key)) {
+    index.advice.set(parsed.key, parsedAdvice)
+  }
+  indexStationRow(index, parsed, parsedAdvice)
+  indexConnectionRow(index, parsed, parsedAdvice)
+  // The direction-correct index: GTFS IDFM names each direction's platform
+  // with its own arrêt de référence (métro 6 at Bercy: IDFM:22178 for one
+  // direction, IDFM:463128 for the other), and from_id IS that arrêt's id —
+  // so a rider whose leg names the platform gets the row written for the
+  // direction that platform serves, not whichever row the CSV happened to
+  // list first (the name-keyed map above cannot tell the directions apart).
+  const fromId =
+    columns.fromIdIndex >= 0 ? fields[columns.fromIdIndex] : undefined
+  if (fromId && !index.adviceByPlatform.has(`${fromId}|${parsed.key}`)) {
+    index.adviceByPlatform.set(`${fromId}|${parsed.key}`, parsedAdvice)
+  }
+}
+
+/**
+ * Parses the raw referential CSV content into the lookup index.
+ */
 export function parseReferentialCsv(csv: string): ReferentialIndex {
   const lines = csv.split(/\r?\n/).filter((line) => line.length > 0)
   if (lines.length < 2) return EMPTY_REFERENTIAL
@@ -137,73 +319,22 @@ export function parseReferentialCsv(csv: string): ReferentialIndex {
   const headers = parseCsvLine(lines[0], sniffedDelimiter).map((header) =>
     header.trim()
   )
-  const column = (name: string): number => headers.indexOf(name)
+  const columns = referentialColumns(headers)
+  if (!columns) return EMPTY_REFERENTIAL
 
-  const fromIdIndex = column('from_id')
-  const fromNameIndex = column('from_name')
-  const lineNameIndex = column('line_name')
-  const toNameIndex = column('to_name')
-  const positionAverageIndex = column('position_average')
-  const positionIndex = column('position')
-  const positionMaxIndex = column('position_max')
-  if (
-    fromNameIndex < 0 ||
-    lineNameIndex < 0 ||
-    toNameIndex < 0 ||
-    positionAverageIndex < 0
-  ) {
-    return EMPTY_REFERENTIAL
+  const index: ReferentialIndex = {
+    advice: new Map(),
+    adviceByPlatform: new Map(),
+    adviceByTargetPlatform: new Map(),
+    carriageCountByLine: new Map(),
+    stationRows: new Map()
   }
-
-  const advice = new Map<string, CarriagePositionAdvice>()
-  const adviceByPlatform = new Map<string, CarriagePositionAdvice>()
-  const carriageCountByLine = new Map<string, number>()
 
   for (const line of lines.slice(1)) {
-    const fields = parseCsvLine(line, sniffedDelimiter)
-    const lineName = fields[lineNameIndex]
-    const fromName = fields[fromNameIndex]
-    const toName = fields[toNameIndex]
-    const positionAverage = fields[positionAverageIndex]
-    if (!lineName || !fromName || !toName) continue
-
-    const carriageCount = parseInt(fields[positionMaxIndex], 10)
-    if (carriageCount >= 2) {
-      const normalizedLine = normalizeStationName(lineName)
-      carriageCountByLine.set(
-        normalizedLine,
-        Math.max(carriageCountByLine.get(normalizedLine) ?? 0, carriageCount)
-      )
-    }
-
-    const isKnownPosition =
-      positionAverage === 'Avant' ||
-      positionAverage === 'Milieu' ||
-      positionAverage === 'Arrière'
-    if (!isKnownPosition) continue
-    const position = positionAverage as CarriagePositionAdvice['position']
-    const parsedAdvice: CarriagePositionAdvice = {
-      carriageCount: carriageCount || 0,
-      carriageNumber: parseInt(fields[positionIndex], 10) || 0,
-      position
-    }
-    const key = adviceKey(lineName, fromName, toName)
-    if (!advice.has(key)) {
-      advice.set(key, parsedAdvice)
-    }
-    // The direction-correct index: GTFS IDFM names each direction's platform
-    // with its own arrêt de référence (métro 6 at Bercy: IDFM:22178 for one
-    // direction, IDFM:463128 for the other), and from_id IS that arrêt's id —
-    // so a rider whose leg names the platform gets the row written for the
-    // direction that platform serves, not whichever row the CSV happened to
-    // list first (the name-keyed map above cannot tell the directions apart).
-    const fromId = fromIdIndex >= 0 ? fields[fromIdIndex] : undefined
-    if (fromId && !adviceByPlatform.has(`${fromId}|${key}`)) {
-      adviceByPlatform.set(`${fromId}|${key}`, parsedAdvice)
-    }
+    indexReferentialRow(index, columns, parseCsvLine(line, sniffedDelimiter))
   }
 
-  return { advice, adviceByPlatform, carriageCountByLine }
+  return index
 }
 
 /**
@@ -266,6 +397,95 @@ export function idfmStopPlaceZoneId(gtfsId?: string | null): string | null {
 export const ARRETS_RELATIONS_RECORDS_URL =
   'https://data.iledefrance-mobilites.fr/api/explore/v2.1/catalog/datasets/relations/records'
 
+/**
+ * The IDFM open-data "Référentiel des arrêts : Accès" dataset: the station
+ * entrances/exits, each carrying its arrêt de rattachement (arrid), its
+ * coordinates (accgeopoint) and whether it IS an exit (accisexit). The
+ * positionnement referential's access_point to_id values are this dataset's
+ * accid, so an exit's location is how the exit closest to the rider's final
+ * destination is told — geometrically, not by name.
+ */
+export const ARRETS_ACCES_RECORDS_URL =
+  'https://data.iledefrance-mobilites.fr/api/explore/v2.1/catalog/datasets/acces/records'
+
+export interface AccessPoint {
+  /** Whether the access is an exit (accisexit), not just an entrance. */
+  isExit: boolean
+  lat: number
+  lon: number
+}
+
+/** Access points, cached per accid for the session (one records-API call). */
+const accessPointCache = new Map<string, Promise<AccessPoint | null>>()
+
+/**
+ * One access point (exit/entrance) of the stops referential, by the accid the
+ * positionnement referential names as its access_point targets. Resolves to
+ * null when unknown or unreachable so callers fall back to aggregation.
+ */
+export function getAccessPoint(
+  accid: string,
+  url: string = ARRETS_ACCES_RECORDS_URL
+): Promise<AccessPoint | null> {
+  const cached = accessPointCache.get(accid)
+  if (cached) return cached
+  const promise = fetch(
+    `${url}?where=accid%3D%22${encodeURIComponent(
+      accid
+    )}%22&select=accisexit,accgeopoint&limit=1`
+  )
+    .then((response) => {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      return response.json() as Promise<{
+        results?: Array<{
+          fields?: {
+            accgeopoint?: { lat?: number; lon?: number }
+            accisexit?: string
+          }
+          record?: {
+            fields?: {
+              accgeopoint?: { lat?: number; lon?: number }
+              accisexit?: string
+            }
+          }
+        }>
+      }>
+    })
+    .then((payload) => {
+      const fields =
+        payload.results?.[0]?.record?.fields ?? payload.results?.[0]?.fields
+      const point = fields?.accgeopoint
+      if (!point || point.lat == null || point.lon == null) return null
+      return {
+        isExit:
+          String(fields?.accisexit ?? '')
+            .trim()
+            .toLowerCase() === 'true',
+        lat: point.lat,
+        lon: point.lon
+      }
+    })
+    .catch((error) => {
+      console.warn(
+        `Could not resolve access point ${accid} of the stops referential:`,
+        error
+      )
+      return null
+    })
+  accessPointCache.set(accid, promise)
+  return promise
+}
+
+/** Squared planar distance, enough to compare two exits' proximity. */
+function squaredDistance(
+  a: { lat: number; lon: number },
+  b: { lat: number; lon: number }
+): number {
+  const dLat = a.lat - b.lat
+  const dLon = a.lon - b.lon
+  return dLat * dLat + dLon * dLon
+}
+
 /** Resolved zones, cached for the session (one records-API call per zone). */
 const zoneArretsCache = new Map<string, Promise<string[]>>()
 
@@ -315,9 +535,106 @@ export function getZoneArrets(
 }
 
 /**
- * Looks up where to stand in the train to come out by the given exit at the
- * given alight station. Resolves to undefined when the referential has no
- * matching entry.
+ * The advice of the row whose connection platform (to_id, an arrêt de
+ * référence) is the one the rider continues on — the exact join for a
+ * transfer: no name ambiguity, and a zone d'arrêt connection (RER/Transilien
+ * next leg) resolves through the stops referential like the alight one.
+ */
+async function connectionAdvice(
+  referential: ReferentialIndex,
+  line: string,
+  station: string,
+  targetPlatformId?: string | null
+): Promise<CarriagePositionAdvice | undefined> {
+  const stationKey = [
+    normalizeStationName(line),
+    normalizeStationName(station)
+  ].join('|')
+  const targetId = idfmReferenceStopId(targetPlatformId)
+  if (targetId) {
+    return referential.adviceByTargetPlatform.get(`${targetId}|${stationKey}`)
+  }
+  const zoneId = idfmStopPlaceZoneId(targetPlatformId)
+  if (zoneId) {
+    const arretIds = await getZoneArrets(zoneId)
+    const advices = new Map<string, CarriagePositionAdvice>()
+    for (const arretId of arretIds) {
+      const byTarget = referential.adviceByTargetPlatform.get(
+        `${arretId}|${stationKey}`
+      )
+      if (byTarget) advices.set(JSON.stringify(byTarget), byTarget)
+    }
+    if (advices.size === 1) return advices.values().next().value
+  }
+  return undefined
+}
+
+/**
+ * The most frequently documented (position, carriage) pair among the given
+ * rows: how the station's exits are summarized when the rider's own exit is
+ * unknown (the leg ends at their destination).
+ */
+function mostFrequentAdvice(
+  rows: CarriagePositionAdvice[] | undefined
+): CarriagePositionAdvice | undefined {
+  if (!rows || rows.length === 0) return undefined
+  const counts = new Map<string, number>()
+  for (const row of rows) {
+    const key = `${row.position}|${row.carriageNumber}`
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+  let bestKey = ''
+  let bestCount = -1
+  counts.forEach((count, key) => {
+    if (count > bestCount || (count === bestCount && key < bestKey)) {
+      bestKey = key
+      bestCount = count
+    }
+  })
+  return rows.find((row) => `${row.position}|${row.carriageNumber}` === bestKey)
+}
+
+/**
+ * How to be positioned in the train to come out by the station's exits when
+ * the rider's own exit is unknown: the exit geometrically closest to the
+ * rider's final destination is chosen (through the stops referential's
+ * access-point coordinates); without a destination point, the most
+ * frequently documented position among the station's access points.
+ */
+async function exitsAdvice(
+  referential: ReferentialIndex,
+  line: string,
+  station: string,
+  destinationPoint?: { lat: number; lon: number } | null
+): Promise<CarriagePositionAdvice | undefined> {
+  const stationKey = [
+    normalizeStationName(line),
+    normalizeStationName(station)
+  ].join('|')
+  const rows = referential.stationRows.get(stationKey) ?? []
+  const exits = rows.filter((row) => row.targetType === 'access_point')
+  if (destinationPoint) {
+    let best: CarriagePositionAdvice | undefined
+    let bestDistance = Infinity
+    for (const exit of exits) {
+      if (!exit.targetId) continue
+      const accessPoint = await getAccessPoint(exit.targetId)
+      if (!accessPoint || !accessPoint.isExit) continue
+      const distance = squaredDistance(accessPoint, destinationPoint)
+      if (distance < bestDistance) {
+        bestDistance = distance
+        best = exit
+      }
+    }
+    if (best) return best
+  }
+  return mostFrequentAdvice(exits.length > 0 ? exits : rows)
+}
+
+/**
+ * Looks up where to stand in the train to come out by the given exit or
+ * connection at the given alight station. Resolves to undefined when the
+ * referential has no matching entry.
  *
  * `platformId` is the alight stop's GTFS id, and the direction of a
  * positionnement row is told by its arrêt de référence (each direction's
@@ -328,21 +645,63 @@ export function getZoneArrets(
  *   it is used, otherwise the lookup is ambiguous and falls back to the
  *   name-keyed lookup (first row wins — the export's documented ambiguity);
  * - no id: the name-keyed lookup runs.
+ *
+ * `targetPlatformId` is the GTFS id of the platform the rider continues on
+ * (the next leg's boarding stop): its connection row (to_id) is used first,
+ * which names the advice without any name ambiguity. Without a destination,
+ * the station's exits are summarized instead (the rider's exit is unknown).
  */
 export async function getPositionnementAdvice({
   destination,
+  destinationPoint,
   line,
   platformId,
-  station
+  station,
+  targetPlatformId
 }: {
   destination?: string
+  /** The itinerary's final destination (lat/lon): picks the exit nearest the remaining walk. */
+  destinationPoint?: { lat: number; lon: number } | null
   line?: string
   /** The alight stop's GTFS id (leg.to.stop.id / legacy stopId). */
   platformId?: string | null
   station?: string
+  /** The next leg's boarding stop GTFS id: the connection to reach. */
+  targetPlatformId?: string | null
 }): Promise<CarriagePositionAdvice | undefined> {
-  if (!line || !station || !destination) return undefined
+  if (!line || !station) return undefined
   const referential = await getPositionnementReferential()
+  if (targetPlatformId) {
+    const byConnection = await connectionAdvice(
+      referential,
+      line,
+      station,
+      targetPlatformId
+    )
+    if (byConnection) return byConnection
+  }
+  if (!destination) {
+    // Without a destination the exits are summarized — but the direction
+    // join still applies first: the alight platform's arrêt de référence
+    // names the direction (each direction's platform has its own), and when
+    // the referential documents exactly one advice for it at this station,
+    // that row is the rider's direction, not the aggregate of both.
+    const directionFromId = idfmReferenceStopId(platformId)
+    if (directionFromId) {
+      const directionPrefix = `${directionFromId}|${[
+        normalizeStationName(line),
+        normalizeStationName(station)
+      ].join('|')}|`
+      const directionCandidates = new Map<string, CarriagePositionAdvice>()
+      referential.adviceByPlatform.forEach((candidate, key) => {
+        if (key.startsWith(directionPrefix))
+          directionCandidates.set(JSON.stringify(candidate), candidate)
+      })
+      if (directionCandidates.size === 1)
+        return directionCandidates.values().next().value
+    }
+    return exitsAdvice(referential, line, station, destinationPoint)
+  }
   const key = adviceKey(line, station, destination)
   const fromId = idfmReferenceStopId(platformId)
   if (fromId) {

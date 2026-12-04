@@ -1169,6 +1169,7 @@ components:
     verified: "V\xE9rifi\xE9"
   CarriagePositionAdvice:
     alightAt: "Descente à {station} :"
+    boardAt: "Montée à {station} :"
     summaryTitle: "Positionnement dans la rame"
     back: Placez-vous à l'arrière de la rame (voiture {carriage})
     front: Placez-vous à l'avant de la rame (voiture {carriage})

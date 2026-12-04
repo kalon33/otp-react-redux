@@ -20,6 +20,11 @@ interface Props {
   departureOverride?: number | null
   /** The run that override names (29.3) — see WalkingNavigation. */
   departureOverrideTripId?: string | null
+  /**
+   * The itinerary's final destination (lat/lon) when this leg is the last
+   * transit one: picks the alight station's exit nearest the remaining walk.
+   */
+  finalDestinationPoint?: { lat: number; lon: number } | null
   leg: Leg
   nextLeg?: Leg
   /** "On a different bus?" (51.1) — see WalkingNavigation / TransitProgress. */
@@ -36,6 +41,11 @@ interface Props {
   onExit?: () => void
   onSelectDeparture?: (epochMs: number | null, tripId?: string | null) => void
   progress: TripProgress
+  /**
+   * The GTFS id of the platform the rider continues on at their alight stop
+   * (the next transit leg's boarding stop), when any.
+   */
+  targetPlatformId?: string | null
   /** How often the transfer's route runs (58.1) — see WalkingNavigation. */
   transferFrequency?: LegFrequencyEntry | null
   units: 'imperial' | 'metric'
@@ -48,6 +58,7 @@ const CurrentLegPanel = ({
   boardingStopData,
   departureOverride,
   departureOverrideTripId,
+  finalDestinationPoint,
   leg,
   nextLeg,
   onChooseBus,
@@ -55,6 +66,7 @@ const CurrentLegPanel = ({
   onExit,
   onSelectDeparture,
   progress,
+  targetPlatformId,
   transferFrequency,
   units
 }: Props) => {
@@ -65,10 +77,12 @@ const CurrentLegPanel = ({
     <LegPanelContainer>
       {isTransit && (
         <TransitProgress
+          destinationPoint={finalDestinationPoint ?? null}
           leg={leg}
           onChooseBus={onChooseBus}
           onExit={onExit}
           progress={progress}
+          targetPlatformId={targetPlatformId ?? null}
         />
       )}
       {isWalking && (

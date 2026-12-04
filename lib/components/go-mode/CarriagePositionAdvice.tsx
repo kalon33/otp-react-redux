@@ -7,6 +7,12 @@ import {
   getPositionnementAdvice
 } from '../../util/idfm-positionnement'
 
+/** The itinerary's final destination: the exit nearest the remaining walk. */
+interface Point {
+  lat: number
+  lon: number
+}
+
 const AdviceLine = styled.div`
   color: inherit;
   font-size: 90%;
@@ -15,12 +21,17 @@ const AdviceLine = styled.div`
 
 interface Props {
   /**
+   * The itinerary's final destination (lat/lon), when this leg is the last
+   * transit one: the station's exit geometrically closest to the remaining
+   * walk is chosen instead of aggregating the exits.
+   */
+  destinationPoint?: Point | null
+  /**
    * Which end of the ride the advice is for: standing on the platform about
    * to board ('board'), or aboard approaching the stop where the rider gets
    * off ('alight').
    */
   kind: 'alight' | 'board'
-  /** The route short name, e.g. "9" for métro line 9. */
   line?: string
   /**
    * The live train length of the vehicle being ridden or awaited
@@ -46,11 +57,60 @@ interface Props {
    */
   station?: string
   /**
+   * The GTFS id of the platform the rider continues on at their alight stop
+   * (the next leg's boarding stop), when known: its connection row is used
+   * exactly, without any name ambiguity.
+   */
+  targetPlatformId?: string | null
+  /**
    * The destinations to try, in order, when looking up the advice: the
    * alight stop's own exit (named like the station), then anything else the
-   * caller can offer (e.g. the headsign) as a secondary guess.
+   * caller can offer (e.g. the headsign) as a secondary guess. When none
+   * matches, the station's exits are summarized (the most frequently
+   * documented position).
    */
   targets?: Array<string | undefined>
+}
+
+/**
+ * Resolves the advice by trying the candidate targets in order, then the
+ * station's exits (the rider's own exit is unknown: the most frequently
+ * documented position serves both wordings). The first hit wins.
+ */
+async function resolveCarriageAdvice({
+  destinationPoint,
+  line,
+  platformId,
+  station,
+  targetPlatformId,
+  targets
+}: {
+  destinationPoint?: Point | null
+  line: string
+  platformId?: string | null
+  station: string
+  targetPlatformId?: string | null
+  targets: string[]
+}): Promise<CarriagePositionAdvice | undefined> {
+  for (const target of targets) {
+    if (!target) continue
+    const advice = await getPositionnementAdvice({
+      destination: target,
+      line,
+      platformId,
+      station,
+      targetPlatformId
+    })
+    if (advice) return advice
+  }
+  return getPositionnementAdvice({
+    destination: undefined,
+    destinationPoint,
+    line,
+    platformId,
+    station,
+    targetPlatformId
+  })
 }
 
 /**
@@ -61,51 +121,58 @@ interface Props {
  * off by their exit. Renders nothing when the referential has no advice.
  */
 const GoModeCarriagePositionAdvice = ({
+  destinationPoint,
   kind,
   line,
   liveCarriageCount,
   platformId,
   station,
+  targetPlatformId,
   targets
 }: Props) => {
   const [advice, setAdvice] = useState<CarriagePositionAdvice | undefined>()
   // A new array instance every render would restart the lookup each time;
   // the effect keys on the joined targets instead.
   const targetsKey = (targets || []).filter(Boolean).join('\u0001')
+  // A fresh point object every render would restart the lookup; key on it.
+  const destinationPointKey = destinationPoint
+    ? `${destinationPoint.lat},${destinationPoint.lon}`
+    : ''
+  const point =
+    destinationPointKey && destinationPoint ? destinationPoint : undefined
 
   useEffect(() => {
     let active = true
     const candidateTargets = targetsKey ? targetsKey.split('\u0001') : []
-    if (!line || !station || candidateTargets.length === 0) {
+    if (!line || !station) {
       setAdvice(undefined)
       return
     }
-    // The referential lookup is tried target by target; the first hit wins.
-    const tryTarget = (index: number): void => {
-      if (!active || index >= candidateTargets.length) {
-        setAdvice(undefined)
-        return
-      }
-      getPositionnementAdvice({
-        destination: candidateTargets[index],
-        line,
-        platformId,
-        station
+    resolveCarriageAdvice({
+      destinationPoint: point ?? null,
+      line,
+      platformId,
+      station,
+      targetPlatformId,
+      targets: candidateTargets
+    })
+      .then((result) => {
+        if (active) setAdvice(result)
       })
-        .then((result) => {
-          if (!active) return
-          if (result) setAdvice(result)
-          else tryTarget(index + 1)
-        })
-        .catch(() => {
-          if (active) setAdvice(undefined)
-        })
-    }
-    tryTarget(0)
+      .catch(() => {
+        if (active) setAdvice(undefined)
+      })
     return () => {
       active = false
     }
-  }, [line, platformId, station, targetsKey])
+  }, [
+    destinationPointKey,
+    line,
+    platformId,
+    station,
+    targetPlatformId,
+    targetsKey
+  ])
 
   if (!advice) return null
 

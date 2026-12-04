@@ -63,7 +63,7 @@ describe('util > idfm-positionnement', () => {
   describe('parseReferentialCsv', () => {
     it('exposes advice and carriage counts', () => {
       const referential = parseReferentialCsv(SAMPLE_CSV)
-      expect(referential.advice.get('9|OBERKAMPF|OBERKAMPF')).toEqual({
+      expect(referential.advice.get('9|OBERKAMPF|OBERKAMPF')).toMatchObject({
         carriageCount: 5,
         carriageNumber: 1,
         position: 'Avant'
@@ -101,7 +101,7 @@ describe('util > idfm-positionnement', () => {
         line: '6',
         station: 'Nation'
       })
-      expect(advice).toEqual({
+      expect(advice).toMatchObject({
         carriageCount: 6,
         carriageNumber: 3,
         position: 'Milieu'
@@ -145,16 +145,155 @@ describe('util > idfm-positionnement', () => {
       // @ts-expect-error partial fetch mock
       global.fetch = fetchMock
 
-      expect(
-        await util.getPositionnementAdvice({
-          destination: undefined,
-          line: '6',
-          station: 'Nation'
-        })
-      ).toBeUndefined()
       expect(await util.getLineCarriageCount(undefined)).toBeUndefined()
       expect(await util.getPositionnementAdvice({})).toBeUndefined()
+      expect(
+        await util.getPositionnementAdvice({ line: '6', station: undefined })
+      ).toBeUndefined()
       expect(fetchMock).not.toHaveBeenCalled()
+    })
+  })
+
+  // Documented dataset model: to_id is the arrêt de référence of the exit
+  // (access_point) or connection platform (stop_point) the row advises for.
+  describe('the exact connection join (next leg boarding platform)', () => {
+    const CONNECTION_CSV = [
+      'from_type,from_id,from_name,line_id,line_name,to_type,to_id,to_name,position_average,position,position_max,equipment_type',
+      'stop_point,463128,Bercy,C01378,14,stop_point,22178,Bercy,Avant,3,8,Escalator',
+      'stop_point,463128,Bercy,C01378,14,access_point,463201,48 Boulevard de Bercy,Arrière,6,8,Ascenseur',
+      'stop_point,463128,Bercy,C01378,14,access_point,463202,Boulevard de Bercy,Arrière,7,8,Escalator',
+      'stop_point,463128,Bercy,C01378,14,access_point,463203,Rue de Bercy,Arrière,7,8,Ascenseur'
+    ].join('\n')
+
+    it('uses the connection row of the next leg boarding platform', async () => {
+      const util = freshUtil()
+      const fetchMock = jest.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        text: () => CONNECTION_CSV
+      })
+      // @ts-expect-error partial fetch Response
+      global.fetch = fetchMock
+
+      const advice = await util.getPositionnementAdvice({
+        line: '14',
+        station: 'Bercy',
+        targetPlatformId: 'IDFM:22178'
+      })
+      expect(advice?.targetType).toBe('stop_point')
+      expect(advice?.position).toBe('Avant')
+      expect(advice?.carriageNumber).toBe(3)
+    })
+
+    it('summarizes the station exits when no target is known', async () => {
+      const util = freshUtil()
+      const fetchMock = jest.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        text: () => CONNECTION_CSV
+      })
+      // @ts-expect-error partial fetch Response
+      global.fetch = fetchMock
+
+      const advice = await util.getPositionnementAdvice({
+        line: '14',
+        station: 'Bercy'
+      })
+      // The exits are access_points: the most frequently documented position
+      // (Arrière, carriage 7, two rows against one) summarizes them.
+      expect(advice?.targetType).toBe('access_point')
+      expect(advice?.position).toBe('Arrière')
+      expect(advice?.carriageNumber).toBe(7)
+    })
+
+    it('falls back to the exits summary when the connection is not documented', async () => {
+      const util = freshUtil()
+      const fetchMock = jest.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        text: () => CONNECTION_CSV
+      })
+      // @ts-expect-error partial fetch Response
+      global.fetch = fetchMock
+
+      const advice = await util.getPositionnementAdvice({
+        line: '14',
+        station: 'Bercy',
+        targetPlatformId: 'IDFM:999999'
+      })
+      expect(advice?.targetType).toBe('access_point')
+      expect(advice?.position).toBe('Arrière')
+    })
+  })
+
+  describe('the geometric exit choice (destination point)', () => {
+    const fetchMockFor = (accesses: Record<string, unknown>) =>
+      jest.fn((url: string) => {
+        if (url.includes('/datasets/positionnement-')) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            text: () =>
+              [
+                'from_type,from_id,from_name,line_id,line_name,to_type,to_id,to_name,position_average,position,position_max,equipment_type',
+                'stop_point,463128,Bercy,C01378,14,stop_point,22178,Bercy,Avant,3,8,Escalator',
+                'stop_point,463128,Bercy,C01378,14,access_point,463201,48 Boulevard de Bercy,Arrière,6,8,Ascenseur',
+                'stop_point,463128,Bercy,C01378,14,access_point,463202,Boulevard de Bercy,Arrière,7,8,Escalator',
+                'stop_point,463128,Bercy,C01378,14,access_point,463203,Rue de Bercy,Avant,1,8,Ascenseur'
+              ].join('\n')
+          })
+        }
+        const match = /accid%3D%22(\d+)%22/.exec(url)
+        const accid = match?.[1]
+        return Promise.resolve({
+          json: () => ({ results: [{ fields: accesses[accid ?? ''] }] }),
+          ok: true,
+          status: 200
+        })
+      })
+
+    it('picks the exit geometrically closest to the final destination', async () => {
+      const util = freshUtil()
+      const fetchMock = fetchMockFor({
+        463201: { accgeopoint: { lat: 48.84, lon: 2.379 }, accisexit: 'false' },
+        463202: { accgeopoint: { lat: 48.84, lon: 2.379 }, accisexit: 'true' },
+        463203: { accgeopoint: { lat: 48.79, lon: 2.3 }, accisexit: 'true' }
+      })
+      // @ts-expect-error partial fetch Response
+      global.fetch = fetchMock
+
+      const advice = await util.getPositionnementAdvice({
+        destinationPoint: { lat: 48.84, lon: 2.379 },
+        line: '14',
+        station: 'Bercy'
+      })
+      // Exit 463202 is the closest real exit; 463201 is closer to the point
+      // but is not an exit (accisexit false), so it must be skipped.
+      expect(advice?.targetId).toBe('463202')
+      expect(advice?.position).toBe('Arrière')
+      expect(advice?.carriageNumber).toBe(7)
+    })
+
+    it('aggregates the exits when no destination point is known', async () => {
+      const util = freshUtil()
+      const fetchMock = fetchMockFor({
+        463202: { accgeopoint: { lat: 48.84, lon: 2.379 }, accisexit: 'true' }
+      })
+      // @ts-expect-error partial fetch Response
+      global.fetch = fetchMock
+
+      const advice = await util.getPositionnementAdvice({
+        line: '14',
+        station: 'Bercy'
+      })
+      // No destination point: no records call is made and the exits are
+      // summarized by the most frequent position (all distinct pairs tie at
+      // one, and the lexicographic tiebreak picks Arrière, carriage 6).
+      expect(advice?.targetType).toBe('access_point')
+      const urls = fetchMock.mock.calls.map(([url]) => String(url))
+      expect(urls.some((url) => url.includes('/datasets/acces/records'))).toBe(
+        false
+      )
     })
   })
 
@@ -230,9 +369,11 @@ describe('util > idfm-positionnement', () => {
 
     it('uses the platform row when the alight platform is named, the first row otherwise', async () => {
       const util = freshUtil()
-      const fetchMock = jest
-        .fn()
-        .mockResolvedValue({ ok: true, status: 200, text: () => DIRECTION_CSV })
+      const fetchMock = jest.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        text: () => DIRECTION_CSV
+      })
       // @ts-expect-error partial fetch Response
       global.fetch = fetchMock
 
@@ -251,7 +392,7 @@ describe('util > idfm-positionnement', () => {
           platformId: 'IDFM:463128',
           station: 'Bercy'
         })
-      ).toEqual(AVANT)
+      ).toMatchObject(AVANT)
       expect(
         await util.getPositionnementAdvice({
           destination: 'Bercy',
@@ -259,7 +400,7 @@ describe('util > idfm-positionnement', () => {
           platformId: 'IDFM:22178',
           station: 'Bercy'
         })
-      ).toEqual(ARRIERE)
+      ).toMatchObject(ARRIERE)
 
       // Without a platform id the first row wins — the documented direction
       // ambiguity of the name-keyed export.
@@ -269,7 +410,7 @@ describe('util > idfm-positionnement', () => {
           line: '6',
           station: 'Bercy'
         })
-      ).toEqual(ARRIERE)
+      ).toMatchObject(ARRIERE)
 
       // A stop place id (RER/Transilien) has no arrêt de référence: fallback.
       expect(
@@ -279,7 +420,7 @@ describe('util > idfm-positionnement', () => {
           platformId: 'IDFM:monomodalStopPlace:58728',
           station: 'Bercy'
         })
-      ).toEqual(ARRIERE)
+      ).toMatchObject(ARRIERE)
       // The stop place resolves its platforms through the relations API: one
       // referential fetch + one relations fetch (this mock answers the CSV
       // body, so the zone resolves empty and the name-keyed fallback runs).
@@ -340,7 +481,7 @@ describe('util > idfm-positionnement', () => {
         station: 'Juvisy'
       })
       // Both of the zone's platforms say car 5 at the back.
-      expect(advice).toEqual({
+      expect(advice).toMatchObject({
         carriageCount: 8,
         carriageNumber: 5,
         position: 'Arrière'
@@ -389,7 +530,7 @@ describe('util > idfm-positionnement', () => {
         platformId: 'IDFM:monomodalStopPlace:58728',
         station: 'Juvisy'
       })
-      expect(advice).toEqual({
+      expect(advice).toMatchObject({
         carriageCount: 8,
         carriageNumber: 5,
         position: 'Arrière'
@@ -416,7 +557,7 @@ describe('util > idfm-positionnement', () => {
         platformId: 'IDFM:monomodalStopPlace:58728',
         station: 'Juvisy'
       })
-      expect(advice).toEqual({
+      expect(advice).toMatchObject({
         carriageCount: 8,
         carriageNumber: 5,
         position: 'Arrière'

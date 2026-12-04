@@ -88,6 +88,9 @@ describe('components > narrative > leg carriage details', () => {
     expect(text).toContain(
       'through the carriages at the back of the train (car 5)'
     )
+    // The same single fact, worded at boarding: where to stand when boarding.
+    expect(text).toContain('Board at Picpus:')
+    expect(text).toContain('Board at the back of the train (car 5)')
     // The line's train length (position_max of the semicolon export).
     expect(text).toContain('Train of 5 carriages')
     wrapper.unmount()

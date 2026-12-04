@@ -375,6 +375,25 @@ const GoModeScreen = ({
   const destinationName =
     goMode.activeItinerary.legs[goMode.activeItinerary.legs.length - 1]?.to
       ?.name || undefined
+  // The transit legs after the current one: the rider continues on the first
+  // one's boarding platform (the exact connection join of the placement
+  // referential); without any, this is the last transit leg and the exit is
+  // chosen geometrically — the one nearest the itinerary's final destination.
+  const transitModes = new Set(['BUS', 'FERRY', 'RAIL', 'SUBWAY', 'TRAM'])
+  const remainingLegs = goMode.activeItinerary.legs.slice(
+    goMode.progress.currentLegIndex + 1
+  )
+  const nextTransitLeg = remainingLegs.find((leg) => transitModes.has(leg.mode))
+  const finalDestinationPoint = (() => {
+    if (nextTransitLeg) return null
+    const to =
+      goMode.activeItinerary.legs[goMode.activeItinerary.legs.length - 1]?.to
+    return to?.lat != null && to?.lon != null
+      ? { lat: to.lat, lon: to.lon }
+      : null
+  })()
+  const targetPlatformId =
+    nextTransitLeg?.from?.stop?.gtfsId ?? nextTransitLeg?.from?.stopId ?? null
   // This segment ends at one of the rider's stops, not the destination (43.1).
   const atStopSegment = hasNextSegment(goMode.multiStop)
   const transferKey = legFrequencyQuestion(
@@ -422,6 +441,7 @@ const GoModeScreen = ({
           boardingStopData={boardingStopData}
           departureOverride={departureOverride}
           departureOverrideTripId={departureOverrideTripId}
+          finalDestinationPoint={finalDestinationPoint}
           leg={currentLeg}
           nextLeg={
             goMode.progress.currentLegIndex <
@@ -434,6 +454,7 @@ const GoModeScreen = ({
           onExit={handleExit}
           onSelectDeparture={setDepartureOverride}
           progress={goMode.progress}
+          targetPlatformId={targetPlatformId}
           transferFrequency={transferFrequencyEntry}
           units={units}
         />

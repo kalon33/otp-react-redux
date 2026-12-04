@@ -2,10 +2,7 @@ import { FormattedMessage } from 'react-intl'
 import React, { useEffect, useState } from 'react'
 import styled from 'styled-components'
 
-import {
-  CarriagePositionAdvice,
-  getPositionnementAdvice
-} from '../../util/idfm-positionnement'
+import { getLineCarriageCount } from '../../util/idfm-positionnement'
 
 const Badge = styled.span`
   background-color: var(--main-base-color, #e6e6e6);
@@ -18,67 +15,45 @@ const Badge = styled.span`
 `
 
 interface Props {
-  /** Destination of the departure (typically the headsign), i.e. the exit or connection to reach. */
-  destination?: string
   /** The route short name, e.g. "9" for métro line 9. */
   routeShortName?: string
-  /** The name of the boarding station. */
-  stopName?: string
 }
 
 /**
- * Renders the IDFM open-data "positionnement-dans-la-rame" advice for a departure:
- * where to stand on the platform ("front", "middle" or "back of the train") to reach
- * the given destination more easily. Renders nothing when the referential has no
- * advice for this (line, station, destination) combination.
+ * Renders the IDFM open-data "positionnement-dans-la-rame" train length for
+ * a departure's line. The position advice itself needs the rider's alight
+ * station (the referential documents, at the station where they get off,
+ * the carriage to be in to reach a given exit or connection) — a departure
+ * headsign does not tell it, so the badge shows the line's documented train
+ * length only. Renders nothing when the referential does not document the
+ * line.
  */
-const CarriagePositionAdviceBadge = ({
-  destination,
-  routeShortName,
-  stopName
-}: Props) => {
-  const [advice, setAdvice] = useState<CarriagePositionAdvice | undefined>()
+const CarriagePositionAdviceBadge = ({ routeShortName }: Props) => {
+  const [carriageCount, setCarriageCount] = useState<number | undefined>()
 
   useEffect(() => {
     let active = true
-    getPositionnementAdvice({
-      destination,
-      line: routeShortName,
-      station: stopName
-    })
-      .then((result) => {
-        if (active) setAdvice(result)
+    getLineCarriageCount(routeShortName)
+      .then((count) => {
+        if (active) setCarriageCount(count)
       })
       .catch(() => {
-        if (active) setAdvice(undefined)
+        if (active) setCarriageCount(undefined)
       })
     return () => {
       active = false
     }
-  }, [destination, routeShortName, stopName])
+  }, [routeShortName])
 
-  if (!advice) return null
-
-  const values = { carriage: advice.carriageNumber || undefined }
+  if (carriageCount == null || carriageCount < 2) return null
 
   return (
     <Badge>
-      {advice.position === 'Avant' ? (
-        <FormattedMessage
-          id="components.CarriagePositionAdvice.front"
-          values={values}
-        />
-      ) : advice.position === 'Milieu' ? (
-        <FormattedMessage
-          id="components.CarriagePositionAdvice.middle"
-          values={values}
-        />
-      ) : advice.position === 'Arrière' ? (
-        <FormattedMessage
-          id="components.CarriagePositionAdvice.back"
-          values={values}
-        />
-      ) : null}
+      <FormattedMessage
+        defaultMessage="{count, plural, one {train of # carriage} other {train of # carriages}}"
+        id="components.GoMode.trainCarriages"
+        values={{ count: carriageCount }}
+      />
     </Badge>
   )
 }

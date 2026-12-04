@@ -103,6 +103,11 @@ function leastBusyCarriage(
 
 interface Props {
   advanceToLeg: (legIndex: number) => void
+  /**
+   * The itinerary's final destination (lat/lon) when this leg is the last
+   * transit one: picks the alight station's exit nearest the remaining walk.
+   */
+  destinationPoint?: { lat: number; lon: number } | null
   emptyPolls: number
   leg: Leg
   liveLegTimes?: Record<number, LiveLegTime>
@@ -117,6 +122,12 @@ interface Props {
   progress: TripProgress
   /** goMode.riding — the evidenced fact that the rider is aboard this leg. */
   riding?: { legIndex: number } | null
+  /**
+   * The GTFS id of the platform the rider continues on at their alight stop
+   * (the next transit leg's boarding stop), when any: its connection row is
+   * used exactly, without name ambiguity.
+   */
+  targetPlatformId?: string | null
   /** transitIndex.trips[tripId] — the trip's stop order, when fetched. */
   tripRecord?: {
     stopTimes?: Array<{ stop?: { gtfsId?: string; id?: string } }>
@@ -138,6 +149,7 @@ function legTripId(leg: Leg | null | undefined): string | null {
 
 const TransitProgress = ({
   advanceToLeg,
+  destinationPoint,
   emptyPolls,
   leg,
   liveLegTimes,
@@ -147,6 +159,7 @@ const TransitProgress = ({
   planStopOffer,
   progress,
   riding,
+  targetPlatformId,
   tripRecord,
   tripVehicle,
   vehicleMatch
@@ -421,11 +434,13 @@ const TransitProgress = ({
             nothing. */}
         {waiting && (
           <GoModeCarriagePositionAdvice
+            destinationPoint={destinationPoint ?? null}
             kind="board"
             line={leg.routeShortName}
             liveCarriageCount={tripVehicle?.carriageCount ?? null}
             platformId={leg.to?.stop?.gtfsId ?? leg.to?.stopId ?? null}
             station={leg.to?.name}
+            targetPlatformId={targetPlatformId ?? null}
             targets={[leg.to?.name, headsign]}
           />
         )}
@@ -585,11 +600,13 @@ const TransitProgress = ({
           (progress.stopsRemaining === undefined ||
             progress.stopsRemaining <= 3) && (
             <GoModeCarriagePositionAdvice
+              destinationPoint={destinationPoint ?? null}
               kind="alight"
               line={leg.routeShortName}
               liveCarriageCount={tripVehicle?.carriageCount ?? null}
               platformId={leg.to?.stop?.gtfsId ?? leg.to?.stopId ?? null}
               station={leg.to?.name}
+              targetPlatformId={targetPlatformId ?? null}
               targets={[leg.to?.name]}
             />
           )}
