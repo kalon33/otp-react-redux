@@ -2,6 +2,7 @@ import {
   getLineCarriageCount,
   getPositionnementReferential,
   idfmReferenceStopId,
+  idfmStopPlaceZoneId,
   normalizeStationName,
   parseCsvLine,
   parseReferentialCsv,
@@ -279,7 +280,147 @@ describe('util > idfm-positionnement', () => {
           station: 'Bercy'
         })
       ).toEqual(ARRIERE)
-      expect(fetchMock).toHaveBeenCalledTimes(1)
+      // The stop place resolves its platforms through the relations API: one
+      // referential fetch + one relations fetch (this mock answers the CSV
+      // body, so the zone resolves empty and the name-keyed fallback runs).
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+    })
+  })
+
+  // A RER/Transilien GTFS stop is a zone d'arrêt (IDFM:monomodalStopPlace),
+  // not an arrêt de référence: the direction join goes through the stops
+  // referential's relations (arrid ↔ zdaid) to reach the zone's platforms.
+  describe('the zone d’arrêt join (RER/Transilien)', () => {
+    const RER_CSV = [
+      'from_type;from_id;from_name;line_id;line_name;to_type;to_id;to_name;position_average;position;position_max;equipment_type',
+      'stop_point;462001;Juvisy;C01371;C;stop_point;462002;Juvisy;Arrière;5;8;',
+      'stop_point;462003;Juvisy;C01371;C;stop_point;462004;Juvisy;Arrière;5;8;'
+    ].join('\n')
+
+    const relationsPayload = (zoneId: string) => ({
+      results: ['462001', '462003'].map((arrid) => ({
+        record: { fields: { arrid, zdaid: zoneId } }
+      }))
+    })
+
+    const mockBothFetches = (relationsBody: (zdaid: string) => unknown) => {
+      const fetchMock = jest.fn((url: string) => {
+        if (String(url).includes('/relations/records')) {
+          const zoneId = String(url).match(/zdaid%3D%22(\d+)%22/)?.[1]
+          return Promise.resolve({
+            json: () => Promise.resolve(relationsBody(zoneId || '')),
+            ok: true,
+            status: 200
+          })
+        }
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          text: () => Promise.resolve(RER_CSV)
+        })
+      })
+      // @ts-expect-error partial fetch mock
+      global.fetch = fetchMock
+      return fetchMock
+    }
+
+    it('extracts the zone d’arrêt number of GTFS stop places', () => {
+      expect(idfmStopPlaceZoneId('IDFM:monomodalStopPlace:58728')).toBe('58728')
+      expect(idfmStopPlaceZoneId('IDFM:22178')).toBeNull()
+      expect(idfmStopPlaceZoneId(undefined)).toBeNull()
+    })
+
+    it('resolves the zone’s platforms and uses their advice when they agree', async () => {
+      const util = freshUtil()
+      const fetchMock = mockBothFetches(relationsPayload)
+      const advice = await util.getPositionnementAdvice({
+        destination: 'Juvisy',
+        line: 'C',
+        platformId: 'IDFM:monomodalStopPlace:58728',
+        station: 'Juvisy'
+      })
+      // Both of the zone's platforms say car 5 at the back.
+      expect(advice).toEqual({
+        carriageCount: 8,
+        carriageNumber: 5,
+        position: 'Arrière'
+      })
+      // One records-API call, with the per-zone filter — not the full CSV.
+      const relationsCall = fetchMock.mock.calls
+        .map(([url]) => String(url))
+        .find((url) => url.includes('/relations/records'))
+      expect(relationsCall).toContain('zdaid%3D%22')
+    })
+
+    it('falls back to the name-keyed lookup when the platforms disagree', async () => {
+      const util = freshUtil()
+      const DISAGREE_CSV = [
+        'from_type;from_id;from_name;line_id;line_name;to_type;to_id;to_name;position_average;position;position_max;equipment_type',
+        'stop_point;462001;Juvisy;C01371;C;stop_point;462002;Juvisy;Arrière;5;8;',
+        'stop_point;462003;Juvisy;C01371;C;stop_point;462004;Juvisy;Avant;1;8;'
+      ].join('\n')
+      // Both platforms are documented but they disagree: the direction
+      // cannot be told from a stop place alone — the name-keyed lookup's
+      // first row wins.
+      const fetchMock = jest.fn((url: string) => {
+        if (String(url).includes('/relations/records')) {
+          return Promise.resolve({
+            json: () =>
+              Promise.resolve({
+                results: ['462001', '462003'].map((arrid) => ({
+                  record: { fields: { arrid, zdaid: '58728' } }
+                }))
+              }),
+            ok: true,
+            status: 200
+          })
+        }
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          text: () => Promise.resolve(DISAGREE_CSV)
+        })
+      })
+      // @ts-expect-error partial fetch mock
+      global.fetch = fetchMock
+      const advice = await util.getPositionnementAdvice({
+        destination: 'Juvisy',
+        line: 'C',
+        platformId: 'IDFM:monomodalStopPlace:58728',
+        station: 'Juvisy'
+      })
+      expect(advice).toEqual({
+        carriageCount: 8,
+        carriageNumber: 5,
+        position: 'Arrière'
+      })
+    })
+
+    it('degrades to the name-keyed lookup when the relations API fails', async () => {
+      const util = freshUtil()
+      const fetchMock = jest.fn((url: string) => {
+        if (String(url).includes('/relations/records')) {
+          return Promise.reject(new Error('network'))
+        }
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          text: () => Promise.resolve(RER_CSV)
+        })
+      })
+      // @ts-expect-error partial fetch mock
+      global.fetch = fetchMock
+      const advice = await util.getPositionnementAdvice({
+        destination: 'Juvisy',
+        line: 'C',
+        platformId: 'IDFM:monomodalStopPlace:58728',
+        station: 'Juvisy'
+      })
+      expect(advice).toEqual({
+        carriageCount: 8,
+        carriageNumber: 5,
+        position: 'Arrière'
+      })
     })
   })
 

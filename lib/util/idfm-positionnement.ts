@@ -245,16 +245,89 @@ export function idfmReferenceStopId(gtfsId?: string | null): string | null {
 }
 
 /**
+ * The zone d'arrêt number of an IDFM GTFS stop id, when the stop is one
+ * ("IDFM:monomodalStopPlace:58728" — the RER/Transilien stop places; the
+ * métro/bus/tram platforms are arrêts de référence instead and return null).
+ */
+export function idfmStopPlaceZoneId(gtfsId?: string | null): string | null {
+  const match = /^IDFM:monomodalStopPlace:(\d+)$/.exec(
+    String(gtfsId || '').trim()
+  )
+  return match ? match[1] : null
+}
+
+/**
+ * The IDFM open-data "Référentiel des arrêts : Relations" dataset: it lists
+ * the relations between the objects of the stops referential, in particular
+ * arrêt de référence (arrid) ↔ zone d'arrêt (zdaid). Queried through the
+ * records API with a per-zone filter — a few rows per stop, not the 7.5 Mo
+ * full CSV export.
+ */
+export const ARRETS_RELATIONS_RECORDS_URL =
+  'https://data.iledefrance-mobilites.fr/api/explore/v2.1/catalog/datasets/relations/records'
+
+/** Resolved zones, cached for the session (one records-API call per zone). */
+const zoneArretsCache = new Map<string, Promise<string[]>>()
+
+/**
+ * The arrêts de référence (the physical platforms/tracks) attached to a zone
+ * d'arrêt, from the IDFM open-data referential of stops. Resolves to an empty
+ * list when the zone is unknown or the API cannot be reached, so callers fall
+ * back to their name-keyed lookup.
+ */
+export function getZoneArrets(
+  zoneId: string,
+  url: string = ARRETS_RELATIONS_RECORDS_URL
+): Promise<string[]> {
+  const cached = zoneArretsCache.get(zoneId)
+  if (cached) return cached
+  const promise = fetch(
+    `${url}?where=zdaid%3D%22${encodeURIComponent(
+      zoneId
+    )}%22&select=arrid&limit=500`
+  )
+    .then((response) => {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      return response.json() as Promise<{
+        results?: Array<{
+          fields?: { arrid?: string | number }
+          record?: { fields?: { arrid?: string | number } }
+        }>
+      }>
+    })
+    .then((payload) => {
+      const ids = new Set<string>()
+      for (const result of payload.results || []) {
+        const arrId = result.record?.fields?.arrid ?? result.fields?.arrid
+        if (arrId != null && arrId !== '') ids.add(String(arrId))
+      }
+      return Array.from(ids)
+    })
+    .catch((error) => {
+      console.warn(
+        `Could not resolve the arrêts de référence of zone d'arrêt ${zoneId}:`,
+        error
+      )
+      return []
+    })
+  zoneArretsCache.set(zoneId, promise)
+  return promise
+}
+
+/**
  * Looks up where to stand in the train to come out by the given exit at the
  * given alight station. Resolves to undefined when the referential has no
  * matching entry.
  *
- * `platformId` is the alight stop's GTFS id: when it is an IDFM arrêt de
- * référence (métro/bus/tram), the direction-correct row is used — each
- * direction's platform has its own arrêt id and the referential's from_id
- * names it. Without it (or for a stop place, RER/Transilien), the
- * name-keyed lookup runs and, when the referential carries one row per
- * direction, the first row wins — the direction ambiguity of the export.
+ * `platformId` is the alight stop's GTFS id, and the direction of a
+ * positionnement row is told by its arrêt de référence (each direction's
+ * platform has its own, which the referential's from_id names):
+ * - an arrêt de référence (métro/bus/tram): the row of that platform is used;
+ * - a zone d'arrêt (RER/Transilien): the zone's member platforms are resolved
+ *   through the IDFM referential of stops; when they all agree on the advice,
+ *   it is used, otherwise the lookup is ambiguous and falls back to the
+ *   name-keyed lookup (first row wins — the export's documented ambiguity);
+ * - no id: the name-keyed lookup runs.
  */
 export async function getPositionnementAdvice({
   destination,
@@ -270,14 +343,28 @@ export async function getPositionnementAdvice({
 }): Promise<CarriagePositionAdvice | undefined> {
   if (!line || !station || !destination) return undefined
   const referential = await getPositionnementReferential()
+  const key = adviceKey(line, station, destination)
   const fromId = idfmReferenceStopId(platformId)
   if (fromId) {
-    const byPlatform = referential.adviceByPlatform.get(
-      `${fromId}|${adviceKey(line, station, destination)}`
-    )
+    const byPlatform = referential.adviceByPlatform.get(`${fromId}|${key}`)
     if (byPlatform) return byPlatform
+    return referential.advice.get(key)
   }
-  return referential.advice.get(adviceKey(line, station, destination))
+  // A RER/Transilien stop place: resolve its platforms through the stops
+  // referential and keep their advice when they agree — a zone carries all
+  // the platforms of the station (both directions), so disagreeing advice
+  // means the direction cannot be told without boarding data.
+  const zoneId = idfmStopPlaceZoneId(platformId)
+  if (zoneId) {
+    const arretIds = await getZoneArrets(zoneId)
+    const advices = new Map<string, CarriagePositionAdvice>()
+    for (const arretId of arretIds) {
+      const byPlatform = referential.adviceByPlatform.get(`${arretId}|${key}`)
+      if (byPlatform) advices.set(JSON.stringify(byPlatform), byPlatform)
+    }
+    if (advices.size === 1) return advices.values().next().value
+  }
+  return referential.advice.get(key)
 }
 
 /**
