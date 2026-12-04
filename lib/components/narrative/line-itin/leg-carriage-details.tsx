@@ -35,6 +35,10 @@ export default function LegCarriageDetails({ leg }: Props): JSX.Element | null {
   const [advice, setAdvice] = useState<CarriagePositionAdvice | undefined>()
   const [carriageCount, setCarriageCount] = useState<number | undefined>()
 
+  const [alightAdvice, setAlightAdvice] = useState<
+    CarriagePositionAdvice | undefined
+  >()
+
   useEffect(() => {
     let active = true
     const station = leg.from?.name
@@ -47,6 +51,19 @@ export default function LegCarriageDetails({ leg }: Props): JSX.Element | null {
       })
       .catch(() => {
         if (active) setAdvice(undefined)
+      })
+    // How to get off by the exit of the arrival station: the same referential,
+    // looked up at the arrival station for the station's own exit.
+    getPositionnementAdvice({
+      destination: leg.to?.name,
+      line: leg.routeShortName,
+      station: leg.to?.name
+    })
+      .then((result) => {
+        if (active) setAlightAdvice(result)
+      })
+      .catch(() => {
+        if (active) setAlightAdvice(undefined)
       })
     getLineCarriageCount(leg.routeShortName)
       .then((count) => {
@@ -61,7 +78,7 @@ export default function LegCarriageDetails({ leg }: Props): JSX.Element | null {
   }, [leg])
 
   const knownLength = carriageCount != null && carriageCount >= 2
-  if (!advice && !knownLength) return null
+  if (!advice && !knownLength && !alightAdvice) return null
 
   // The same boarding-advice sentences the stop schedule shows, reused for
   // the leg: where to stand to be positioned for the rider's exit.
@@ -83,6 +100,34 @@ export default function LegCarriageDetails({ leg }: Props): JSX.Element | null {
         />
       )}
       {advice && knownLength && ' · '}
+      {alightAdvice && (
+        <div data-testid="leg-carriage-alight-advice">
+          <FormattedMessage
+            defaultMessage="Get off at {station}:"
+            id="components.CarriagePositionAdvice.alightAt"
+            values={{ station: leg.to?.name }}
+          />{' '}
+          {alightAdvice.position === 'Avant' ? (
+            <FormattedMessage
+              defaultMessage="through the carriages at the front of the train (car {carriage})"
+              id="components.GoMode.alightPosition.front"
+              values={{ carriage: alightAdvice.carriageNumber || undefined }}
+            />
+          ) : alightAdvice.position === 'Milieu' ? (
+            <FormattedMessage
+              defaultMessage="through the carriages in the middle of the train (car {carriage})"
+              id="components.GoMode.alightPosition.middle"
+              values={{ carriage: alightAdvice.carriageNumber || undefined }}
+            />
+          ) : (
+            <FormattedMessage
+              defaultMessage="through the carriages at the back of the train (car {carriage})"
+              id="components.GoMode.alightPosition.back"
+              values={{ carriage: alightAdvice.carriageNumber || undefined }}
+            />
+          )}
+        </div>
+      )}
       {knownLength && (
         <Length>
           <FormattedMessage

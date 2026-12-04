@@ -19,6 +19,7 @@ import { AppReduxState } from '../../util/state-types'
 import { ComponentContext } from '../../util/contexts'
 import { grey } from '../util/colors'
 import { IconWithText } from '../util/styledIcon'
+import CarriageAdvicesBlock from '../narrative/carriage-advices'
 import PageTitle from '../util/page-title'
 import SpanWithSpace from '../util/span-with-space'
 import TripDetails from '../narrative/connected-trip-details'
@@ -164,6 +165,7 @@ class TripPreviewLayoutBase extends Component<Props, State> {
               itinerary={itinerary}
               LegIcon={LegIcon}
             />
+            <CarriageAdvicesBlock itinerary={itinerary} />
             <TripDetails className="percy-hide" itinerary={itinerary} />
           </ItineraryContainer>
         )}

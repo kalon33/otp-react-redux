@@ -368,6 +368,8 @@ components:
     pending: Pendiente
     verified: Verificado
   CarriagePositionAdvice:
+    alightAt: "Bajada en {station}:"
+    summaryTitle: "Dónde colocarse en el tren"
     back: Colócate al final del tren (coche {carriage})
     front: Colócate al principio del tren (coche {carriage})
     middle: Colócate en el centro del tren (coche {carriage})
@@ -410,6 +412,7 @@ components:
     defaultContent: Cambiar
     switchLocations: Cambiar de ubicación
   TransitVehicleOverlay:
+    carriages: Tren de {count, plural, one {# coche} other {# coches}}
     in_transit_to: "Próxima parada: {stop}"
     incoming_at: "Acercándose a: {stop}"
     stopped_at: Puertas abiertas en la {stop}
@@ -504,6 +507,7 @@ util:
     noTripFoundWithReason: "{noTripFound} {reason}"
 
   GoMode:
+    liveTrain: "Su tren: {count, plural, one {# coche} other {# coches}}"
     alightPosition:
       back: Baja por los coches de la parte trasera del tren (coche {carriage})
       front: Baja por los coches de la parte delantera del tren (coche {carriage})

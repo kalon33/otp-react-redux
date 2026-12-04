@@ -357,6 +357,7 @@ const TransitProgress = ({
           <GoModeCarriagePositionAdvice
             kind="board"
             line={leg.routeShortName}
+            liveCarriageCount={tripVehicle?.carriageCount ?? null}
             station={leg.from?.name}
             targets={[leg.to?.name, headsign]}
           />
@@ -519,6 +520,7 @@ const TransitProgress = ({
             <GoModeCarriagePositionAdvice
               kind="alight"
               line={leg.routeShortName}
+              liveCarriageCount={tripVehicle?.carriageCount ?? null}
               station={leg.to?.name}
               targets={[leg.to?.name]}
             />

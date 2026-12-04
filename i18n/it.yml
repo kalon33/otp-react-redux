@@ -716,6 +716,8 @@ components:
     pending: In attesa
     verified: Verificato
   CarriagePositionAdvice:
+    alightAt: "Discesa a {station}:"
+    summaryTitle: "Dove posizionarsi sul treno"
     back: Posizionati in coda al treno (carrozza {carriage})
     front: Posizionati in testa al treno (carrozza {carriage})
     middle: Posizionati al centro del treno (carrozza {carriage})
@@ -767,6 +769,7 @@ components:
       memorizzi la cronologia dei viaggi pianificati per migliorare i servizi di trasporto
       pubblico nella mia zona. <termsOfStorageLink>Ulteriori informazioni...</termsOfStorageLink>'
   TransitVehicleOverlay:
+    carriages: Treno di {count, plural, one {# carrozza} other {# carrozze}}
     in_transit_to: 'Prossima fermata: {stop}'
     incoming_at: 'In arrivo a: {stop}'
     stopped_at: Porte aperte a {stop}
@@ -952,6 +955,7 @@ components:
     prompt: Benvenuto nel pianificatore di viaggi! Inserisci origine e destinazione
       per iniziare.
   GoMode:
+    liveTrain: "Il tuo treno: {count, plural, one {# carrozza} other {# carrozze}}"
     alightPosition:
       back: Scendi dalle carrozze in coda al treno (carrozza {carriage})
       front: Scendi dalle carrozze in testa al treno (carrozza {carriage})

@@ -367,6 +367,8 @@ components:
     pending: Chưa xác minh
     verified: Đã xác minh
   CarriagePositionAdvice:
+    alightAt: "Xuống tại {station}:"
+    summaryTitle: "Nơi đứng trong têu"
     back: Lên tàu ở toa cuối (toa {carriage})
     front: Lên tàu ở toa đầu (toa {carriage})
     middle: Lên tàu ở toa giữa (toa {carriage})
@@ -409,6 +411,7 @@ components:
     defaultContent: Đổi
     switchLocations: Chuyển đổi địa điểm
   TransitVehicleOverlay:
+    carriages: Tàu {count, plural, other {# toa}}
     in_transit_to: Điểm dừng tiếp theo {stop}
     incoming_at: Đang tiếp cận {stop}
     stopped_at: Cửa mở tại {stop}

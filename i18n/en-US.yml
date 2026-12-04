@@ -444,6 +444,7 @@ components:
   FormNavigationButtons:
     ariaLabel: Form navigation
   GoMode:
+    liveTrain: "Your train: {count, plural, one {# carriage} other {# carriages}}"
     alightPosition:
       back: Get off through the carriages at the back of the train (car {carriage})
       front: Get off through the carriages at the front of the train (car {carriage})
@@ -1136,6 +1137,8 @@ components:
     pending: Pending
     verified: Verified
   CarriagePositionAdvice:
+    alightAt: "Get off at {station}:"
+    summaryTitle: "Where to stand in the train"
     back: Board at the back of the train (car {carriage})
     front: Board at the front of the train (car {carriage})
     middle: Board in the middle of the train (car {carriage})
@@ -1201,6 +1204,7 @@ components:
     rideAndStops: "Ride {duration}{numStops, plural, =1 {} other { · # stops}}"
 
   TransitVehicleOverlay:
+    carriages: Train of {count, plural, one {# carriage} other {# carriages}}
     in_transit_to: 'Next stop: {stop}'
     incoming_at: 'Approaching: {stop}'
     stopped_at: Doors open at {stop}

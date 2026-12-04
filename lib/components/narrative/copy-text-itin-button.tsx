@@ -2,7 +2,7 @@ import { Button } from 'react-bootstrap'
 import { Check } from '@styled-icons/fa-solid/Check'
 import { connect } from 'react-redux'
 import { FileText } from '@styled-icons/fa-solid/FileText'
-import { FormattedMessage } from 'react-intl'
+import { FormattedMessage, useIntl } from 'react-intl'
 import { Itinerary } from '@opentripplanner/types'
 import { textOnlyItineraryString } from '@opentripplanner/itinerary-body'
 import copyToClipboard from 'copy-to-clipboard'
@@ -10,6 +10,11 @@ import React, { useState } from 'react'
 
 import { AppConfig } from '../../util/config-types'
 import { AppReduxState } from '../../util/state-types'
+
+import {
+  carriageAdviceTextLines,
+  useLegCarriageAdvices
+} from './carriage-advices'
 import { getActiveItinerary } from '../../util/state'
 import { IconWithText } from '../util/styledIcon'
 import InvisibleA11yLabel from '../util/invisible-a11y-label'
@@ -21,7 +26,10 @@ function CopyItineraryTextButton({
   config: AppConfig
   itinerary: Itinerary
 }) {
+  const intl = useIntl()
   const [showCopied, setShowCopied] = useState(false)
+  const legAdvices = useLegCarriageAdvices(itinerary)
+  const adviceLines = carriageAdviceTextLines(intl, legAdvices)
 
   const onClick = (text: string) => {
     setShowCopied(true)
@@ -30,6 +38,13 @@ function CopyItineraryTextButton({
   }
 
   const textOnlyItinerary = textOnlyItineraryString(itinerary, config)
+  const fullText =
+    adviceLines.length > 0
+      ? `${textOnlyItinerary}\n\n${intl.formatMessage({
+          defaultMessage: 'Where to stand in the train',
+          id: 'components.CarriagePositionAdvice.summaryTitle'
+        })}\n${adviceLines.join('\n')}`
+      : textOnlyItinerary
 
   return (
     <div>
@@ -38,10 +53,7 @@ function CopyItineraryTextButton({
           <FormattedMessage id="components.TripTools.linkCopied" />
         )}
       </InvisibleA11yLabel>
-      <Button
-        className="tool-button"
-        onClick={() => onClick(textOnlyItinerary)}
-      >
+      <Button className="tool-button" onClick={() => onClick(fullText)}>
         {showCopied ? (
           <span>
             <IconWithText Icon={Check}>

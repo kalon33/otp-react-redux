@@ -378,6 +378,8 @@ components:
     pending: நிலுவையில் உள்ளது
     verified: சரிபார்க்கப்பட்டது
   CarriagePositionAdvice:
+    alightAt: "{station} இல் இறங்குங்கள்:"
+    summaryTitle: "ரயிலில் எவ்வளவு நிலுவது"
     back: ரயிலின் பின்புறத்தில் ஏறுங்கள் (பெட்டி {carriage})
     front: ரயிலின் முன்புறத்தில் ஏறுங்கள் (பெட்டி {carriage})
     middle: ரயிலின் நடுப்பகுதியில் ஏறுங்கள் (பெட்டி {carriage})
@@ -420,6 +422,7 @@ components:
     defaultContent: ஆளி, நிலைமாறி
     switchLocations: இருப்பிடங்களை மாற்றவும்
   TransitVehicleOverlay:
+    carriages: "{count, plural, other {# பெட்டிகள்}} ரயில்"
     in_transit_to: "அடுத்த நிறுத்தம்: {stop}"
     incoming_at: "அணுகும்: {stop}"
     stopped_at: "{stop}இல் கதவுகள் திறக்கப்படுகின்றன"
@@ -504,6 +507,7 @@ util:
     noTripFoundWithReason: "{noTripFound} {reason}"
 
   GoMode:
+    liveTrain: "உங்கள் ரயில்: {count, plural, other {# பெட்டிகள்}}"
     alightPosition:
       back: "ரயிலின் பின்புற பெட்டிகளில் இறங்கள் (பெட்டி {carriage})"
       front: "ரயிலின் முன்புற பெட்டிகளில் இறங்கள் (பெட்டி {carriage})"

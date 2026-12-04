@@ -395,6 +395,8 @@ components:
     pending: Nakabinbin
     verified: Na-verify
   CarriagePositionAdvice:
+    alightAt: "Baba sa {station}:"
+    summaryTitle: "Saan tumayo sa tren"
     back: Sumakay sa dulo ng tren (kab {carriage})
     front: Sumakay sa unahan ng tren (kab {carriage})
     middle: Sumakay sa gitna ng tren (kab {carriage})
@@ -437,6 +439,7 @@ components:
     defaultContent: Lumipat
     switchLocations: Lumipat ng lokasyon
   TransitVehicleOverlay:
+    carriages: Tren ng {count, plural, one {# bagon} other {# mga bagon}}
     in_transit_to: "Susunod na hintuan: {stop}"
     incoming_at: "Paparating na sa: {stop}"
     stopped_at: "Magbubukas ang mga pinto sa: {stop}"

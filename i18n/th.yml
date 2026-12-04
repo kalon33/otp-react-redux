@@ -3,6 +3,7 @@ components:
     termsOfServiceStatement: ""
 
   GoMode:
+    liveTrain: "ขบวนของคุณ: {count, plural, other {# ตู้}}"
     alightPosition:
       back: "ลงจากตู้โดยสิงหลังของรถไฟ (ตู้ที่ {carriage})"
       front: "ลงจากตู้โดยหน้าของรถไฟ (ตู้ที่ {carriage})"
