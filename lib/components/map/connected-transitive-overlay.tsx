@@ -28,7 +28,8 @@ export function hidePlannerItineraryOverlay(
 
 // connect to the redux store
 const mapStateToProps = (state: AppReduxState, ownProps: Props) => {
-  const { labeledModes, styles } = state.otp.config.map.transitive || {}
+  const { fontOverride, labeledModes, styles } =
+    state.otp.config.map.transitive || {}
   const { viewedRoute } = state.otp.ui
 
   // If the route viewer is active, do not show itinerary on map.
@@ -47,6 +48,7 @@ const mapStateToProps = (state: AppReduxState, ownProps: Props) => {
 
   return {
     activeLeg: getActiveLeg(state),
+    fontOverride,
     labeledModes,
     styles,
     // @ts-expect-error typescript is confused by the complex redux reducer. Both params are needed

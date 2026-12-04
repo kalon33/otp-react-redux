@@ -1,8 +1,8 @@
 diff --git a/node_modules/@opentripplanner/transitive-overlay/esm/index.js b/node_modules/@opentripplanner/transitive-overlay/esm/index.js
-index 0d45537..6e674c7 100644
+index 4fe34ff..685e876 100644
 --- a/node_modules/@opentripplanner/transitive-overlay/esm/index.js
 +++ b/node_modules/@opentripplanner/transitive-overlay/esm/index.js
-@@ -128,12 +128,106 @@ var defaultBoldTextLayoutParams = function defaultBoldTextLayoutParams(boldFonts
+@@ -94,12 +94,106 @@ var DEFAULT_BOLD_FONTS = ["Open Sans Bold", "Arial Unicode MS Bold"];
  var routeFilter = ["==", "type", "route"];
  var stopFilter = ["==", "type", "stop"];
  var accessLegFilter = ["match", ["get", "type"], ["BICYCLE", "SCOOTER", "MICROMOBILITY", "MICROMOBILITY_RENT", "CAR"], true, false];
@@ -161,10 +161,10 @@ index 2a7a695..f2e858f 100644
          agency_id: (_leg$agencyId = leg.agencyId) !== null && _leg$agencyId !== void 0 ? _leg$agencyId : "",
          route_id: routeId !== null && routeId !== void 0 ? routeId : "",
 diff --git a/node_modules/@opentripplanner/transitive-overlay/lib/index.js b/node_modules/@opentripplanner/transitive-overlay/lib/index.js
-index 5af2e61..df93d48 100644
+index 542795d..9c57820 100644
 --- a/node_modules/@opentripplanner/transitive-overlay/lib/index.js
 +++ b/node_modules/@opentripplanner/transitive-overlay/lib/index.js
-@@ -140,12 +140,119 @@ const defaultBoldTextLayoutParams = boldFonts => {
+@@ -105,12 +105,119 @@ const DEFAULT_BOLD_FONTS = ["Open Sans Bold", "Arial Unicode MS Bold"];
  const routeFilter = ["==", "type", "route"];
  const stopFilter = ["==", "type", "stop"];
  const accessLegFilter = ["match", ["get", "type"], ["BICYCLE", "SCOOTER", "MICROMOBILITY", "MICROMOBILITY_RENT", "CAR"], true, false];
@@ -337,10 +337,10 @@ index 89f7cc0..e74d795 100644
          agency_id: (_leg$agencyId = leg.agencyId) !== null && _leg$agencyId !== void 0 ? _leg$agencyId : "",
          route_id: routeId !== null && routeId !== void 0 ? routeId : "",
 diff --git a/node_modules/@opentripplanner/transitive-overlay/src/index.tsx b/node_modules/@opentripplanner/transitive-overlay/src/index.tsx
-index 5e3e06b..e714474 100644
+index 57e580f..5847cac 100644
 --- a/node_modules/@opentripplanner/transitive-overlay/src/index.tsx
 +++ b/node_modules/@opentripplanner/transitive-overlay/src/index.tsx
-@@ -186,14 +186,128 @@ type MapImage = {
+@@ -140,14 +140,128 @@ type MapImage = {
    options: { sdf?: boolean; content?: [number, number, number, number] };
  };
  

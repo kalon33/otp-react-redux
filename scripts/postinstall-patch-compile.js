@@ -474,7 +474,7 @@ function verifyBaseMapPatched() {
     );
     console.error('  \'"default" is not exported by "maplibre-gl"\'.');
     console.error(
-      "  Check that patches/@opentripplanner+base-map+7.2.0.patch exists in" +
+      "  Check that the patches/@opentripplanner+base-map patch file exists in" +
         " your tree (git status patches/), then run:"
     );
     console.error("    yarn install --force");
