@@ -12,6 +12,7 @@ import * as narrativeActions from '../../actions/narrative'
 import { AppReduxState } from '../../util/state-types'
 import {
   getActiveItineraries,
+  getActiveItinerary,
   getActiveSearch,
   getVisibleItineraryIndex
 } from '../../util/state'
@@ -180,14 +181,30 @@ class PrintLayout extends Component<Props> {
 
 // connect to the redux store
 
+/**
+ * The itinerary to print: the rider's visible one, or — when the flow that
+ * opened the trip never called setVisibleItinerary (visibleItinerary stays
+ * null while activeItinerary is set) — the active one. Without the fallback
+ * the print view rendered only the map and the header, silently dropping the
+ * trip detail (rider report 2026-12-04); the map overlay uses the same
+ * fallback (state.js getItineraryToRender).
+ */
+export function getItineraryToPrint(state: AppReduxState): Itinerary | null {
+  const visible = getVisibleItineraryIndex(state)
+  const itineraries = getActiveItineraries(state)
+  return (
+    (visible != null ? itineraries[visible] : undefined) ||
+    (getActiveItinerary(state) as Itinerary | null)
+  )
+}
+
 const mapStateToProps = (state: AppReduxState) => {
   const activeSearch = getActiveSearch(state)
   const { localUser, loggedInUser } = state.user
   const user = loggedInUser || localUser
-  const itineraries = getActiveItineraries(state)
   return {
     activeSearch,
-    itinerary: itineraries[getVisibleItineraryIndex(state)] as Itinerary,
+    itinerary: getItineraryToPrint(state) as Itinerary,
     user
   }
 }
