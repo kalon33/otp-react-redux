@@ -13,6 +13,7 @@ components:
     signOut: Wyloguj
 
   GoMode:
+    liveTrain: "Twój pociąg: {count, plural, few {# wagony} other {# wagonów}}"
     alightPosition:
       back: Wysiś przez wagony z tyłu pociągu (wagon {carriage})
       front: Wysiś przez wagony z przodu pociągu (wagon {carriage})

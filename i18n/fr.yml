@@ -459,6 +459,7 @@ components:
   FormNavigationButtons:
     ariaLabel: Navigation du formulaire
   GoMode:
+    liveTrain: "Votre rame : {count, plural, one {# voiture} other {# voitures}}"
     alightPosition:
       back: "Descendez par les voitures à l'arrière de la rame (voiture {carriage})"
       front: "Descendez par les voitures à l'avant de la rame (voiture {carriage})"
@@ -1167,6 +1168,8 @@ components:
     pending: "Non v\xE9rifi\xE9"
     verified: "V\xE9rifi\xE9"
   CarriagePositionAdvice:
+    alightAt: "Descente à {station} :"
+    summaryTitle: "Positionnement dans la rame"
     back: Placez-vous à l'arrière de la rame (voiture {carriage})
     front: Placez-vous à l'avant de la rame (voiture {carriage})
     middle: Placez-vous au milieu de la rame (voiture {carriage})
@@ -1233,6 +1236,7 @@ components:
   TransitLegSummary:
     rideAndStops: "Trajet : {duration}{numStops, plural, =1 {} other { · # arrêts}}"
   TransitVehicleOverlay:
+    carriages: Rame de {count, plural, one {# voiture} other {# voitures}}
     in_transit_to: 'Prochain arrêt : {stop}'
     incoming_at: 'Approche de : {stop}'
     stopped_at: "Portes ouvertes à {stop}"

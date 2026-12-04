@@ -1,5 +1,6 @@
 _id: ar
 GoMode:
+  liveTrain: "قطارك: {count, plural, other {# عربات}}"
   alightPosition:
     back: "انزل من العربات في مؤخرة القطار (عربة {carriage})"
     front: "انزل من العربات في مقدمة القطار (عربة {carriage})"

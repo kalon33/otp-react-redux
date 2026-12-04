@@ -81,9 +81,12 @@ describe('components > narrative > leg carriage details', () => {
     await flushPromises()
     wrapper.update()
     const text = wrapper.text()
-    // Keyed on the leg's ALIGHT station (Bercy): be at the back, car 5.
-    expect(text).toContain('Board at the back of the train')
-    expect(text).toContain('car 5')
+    // Keyed on the leg's ALIGHT station (Bercy): come out at the back,
+    // car 5, with the station named.
+    expect(text).toContain('Get off at Bercy:')
+    expect(text).toContain(
+      'through the carriages at the back of the train (car 5)'
+    )
     // The line's train length (position_max of the semicolon export).
     expect(text).toContain('Train of 5 carriages')
     wrapper.unmount()

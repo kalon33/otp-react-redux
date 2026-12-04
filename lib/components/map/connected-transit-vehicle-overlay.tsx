@@ -19,14 +19,16 @@ import TransitVehicleOverlay, {
 } from '@opentripplanner/transit-vehicle-overlay'
 
 import { AppReduxState } from '../../util/state-types'
-import { formatSpeed, Units } from '../../util/units'
 import { capitalizeFirst } from '../../util/ui'
 import { DEFAULT_ROUTE_COLOR } from '../util/colors'
 import { formatDuration } from '../util/formatted-duration'
+import { formatSpeed, Units } from '../../util/units'
 
 import ConnectedCaret from './connected-caret'
 
 interface TransitVehicleExt extends TransitVehicle {
+  /** Live train length (GTFS-RT multi_carriage_details count via OTP2). */
+  carriageCount?: number | null
   label?: string
   nextStopName?: string
   patternId?: string
@@ -44,8 +46,15 @@ function VehicleTooltip({
   vehicle: TransitVehicleExt
 }): React.ReactElement | null {
   const intl = useIntl()
-  const { label, nextStopName, seconds, speed, stopStatus, vehicleId } =
-    vehicle || {}
+  const {
+    carriageCount,
+    label,
+    nextStopName,
+    seconds,
+    speed,
+    stopStatus,
+    vehicleId
+  } = vehicle || {}
   const scopedVehicleId = vehicleId?.split(':')?.[1]
 
   // Use label first, fall back on (scoped) vehicle id if no label.
@@ -89,6 +98,14 @@ function VehicleTooltip({
               maximumFractionDigits: 0
             })
           }}
+        />
+      )}
+      {carriageCount != null && carriageCount > 0 && (
+        <FormattedMessage
+          defaultMessage="Train of {count, plural, one {# carriage} other {# carriages}}"
+          id="components.TransitVehicleOverlay.carriages"
+          tagName="div"
+          values={{ count: carriageCount }}
         />
       )}
       {nextStopName && (

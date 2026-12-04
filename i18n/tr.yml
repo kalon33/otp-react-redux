@@ -116,6 +116,7 @@ components:
     mainTitle: Yönlendiriliyor...
 
   GoMode:
+    liveTrain: "Treniniz: {count, plural, other {# vagon}}"
     alightPosition:
       back: "Arkaya doğru vagonlardan inin (vagon {carriage})"
       front: "Öne doğru vagonlardan inin (vagon {carriage})"

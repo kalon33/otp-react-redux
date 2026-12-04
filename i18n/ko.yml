@@ -333,6 +333,8 @@ components:
     pending: 보류 중
     verified: 확인됨
   CarriagePositionAdvice:
+    alightAt: "{station}에서 하차:"
+    summaryTitle: "열차 안에서 위치할 곳"
     back: 열차 뒤쪽에 탑승하세요 ({carriage}호차)
     front: 열차 앞쪽에 탑승하세요 ({carriage}호차)
     middle: 열차 중간에 탑승하세요 ({carriage}호차)
@@ -374,6 +376,7 @@ components:
     defaultContent: 바꾸기
     switchLocations: 위치 바꾸기
   TransitVehicleOverlay:
+    carriages: "{count, plural, other {#량 객차}} 열차"
     in_transit_to: "다음 정류장: {stop}"
     incoming_at: "{stop}에 접근하는 중"
     stopped_at: "{stop}에서 문이 열립니다"

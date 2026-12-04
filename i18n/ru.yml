@@ -371,6 +371,8 @@ components:
     pending: Ожидание
     verified: Подтверждено
   CarriagePositionAdvice:
+    alightAt: "Выход на {station}:"
+    summaryTitle: "Где стоять в поезде"
     back: Садитесь в хвост поезда (вагон {carriage})
     front: Садитесь в голову поезда (вагон {carriage})
     middle: Садитесь в середину поезда (вагон {carriage})
@@ -413,6 +415,7 @@ components:
     defaultContent: Переключить
     switchLocations: Переключить местоположения
   TransitVehicleOverlay:
+    carriages: Поезд из {count, plural, one {# вагона} other {# вагонов}}
     in_transit_to: "Cледующая остановка: «{stop}»"
     incoming_at: "Приближаемся к остановке: «{stop}»"
     stopped_at: "Двери открываются на остановке: «{stop}»"

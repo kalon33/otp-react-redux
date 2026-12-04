@@ -510,6 +510,8 @@ components:
     pending: 待定
     verified: 已验证
   CarriagePositionAdvice:
+    alightAt: 于 {station} 下车：
+    summaryTitle: "列车上应站在哪里"
     back: 请在列车尾部上车（第 {carriage} 节车厢）
     front: 请在列车前部上车（第 {carriage} 节车厢）
     middle: 请在列车中部上车（第 {carriage} 节车厢）
@@ -561,6 +563,7 @@ components:
 
       '
   TransitVehicleOverlay:
+    carriages: 列车共 {count} 节车厢
     in_transit_to: 下一车站 {stop}
     incoming_at: 接近 {stop}
     stopped_at: 巴士车门在 {stop} 打开
@@ -703,6 +706,7 @@ components:
   WelcomeScreen:
     prompt: 您想去哪里？
   GoMode:
+    liveTrain: "您的列车共 {count} 节车厢"
     alightPosition:
       back: 请从列车尾部的车厢下车（第 {carriage} 节车厢）
       front: 请从列车前部的车厢下车（第 {carriage} 节车厢）

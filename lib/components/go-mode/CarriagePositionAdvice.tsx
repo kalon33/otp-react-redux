@@ -23,6 +23,14 @@ interface Props {
   /** The route short name, e.g. "9" for métro line 9. */
   line?: string
   /**
+   * The live train length of the vehicle being ridden or awaited
+   * (GTFS-RT multi_carriage_details count through OTP2), when known: the
+   * recommended carriage is clamped to it and it is stated next to the
+   * advice, because the actual train can be shorter than the line's
+   * documented length (short train on a RER, say).
+   */
+  liveCarriageCount?: number | null
+  /**
    * The station the advice is keyed on in the IDFM referential
    * (positionnement-dans-la-rame): from_name is the ALIGHT station — where
    * the rider gets off — for both kinds, because the referential answers
@@ -47,6 +55,7 @@ interface Props {
 const GoModeCarriagePositionAdvice = ({
   kind,
   line,
+  liveCarriageCount,
   station,
   targets
 }: Props) => {
@@ -90,8 +99,16 @@ const GoModeCarriagePositionAdvice = ({
 
   if (!advice) return null
 
-  const carriage = advice.carriageNumber || undefined
+  const liveCount =
+    typeof liveCarriageCount === 'number' && liveCarriageCount > 0
+      ? liveCarriageCount
+      : null
   const position = advice.position
+  const rawCarriage = advice.carriageNumber || undefined
+  // A short train cannot have the line's recommended carriage: the advice
+  // keeps its direction (front/middle/back) but is clamped to the real length.
+  const carriage =
+    rawCarriage && liveCount ? Math.min(rawCarriage, liveCount) : rawCarriage
 
   return (
     <AdviceLine data-testid={`carriage-position-${kind}`}>
@@ -127,6 +144,15 @@ const GoModeCarriagePositionAdvice = ({
           id="components.CarriagePositionAdvice.back"
           values={{ carriage }}
         />
+      )}
+      {liveCount != null && (
+        <AdviceLine data-testid="carriage-live-count">
+          <FormattedMessage
+            defaultMessage="Your train: {count, plural, one {# carriage} other {# carriages}}"
+            id="components.GoMode.liveTrain"
+            values={{ count: liveCount }}
+          />
+        </AdviceLine>
       )}
     </AdviceLine>
   )

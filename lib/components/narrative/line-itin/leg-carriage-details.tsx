@@ -32,14 +32,16 @@ interface Props {
  * IDFM métro/RER network this is always the case.
  */
 export default function LegCarriageDetails({ leg }: Props): JSX.Element | null {
-  const [advice, setAdvice] = useState<CarriagePositionAdvice | undefined>()
+  const [alightAdvice, setAlightAdvice] = useState<
+    CarriagePositionAdvice | undefined
+  >()
   const [carriageCount, setCarriageCount] = useState<number | undefined>()
 
   useEffect(() => {
     let active = true
     // The referential (IDFM positionnement-dans-la-rame) is keyed on the
     // ALIGHT station: from_name is the station where the rider gets off,
-    // to_name the exit or connection they take there. So both the lookup's
+    // to_name the exit or connection they take there. Both the lookup's
     // station and its destination name the leg's alight stop — keying on
     // the boarding stop (the previous bug, rider report 2026-12-04)
     // matched nothing and the advice never rendered in the itinerary
@@ -48,10 +50,10 @@ export default function LegCarriageDetails({ leg }: Props): JSX.Element | null {
     const destination = leg.to?.name
     getPositionnementAdvice({ destination, line: leg.routeShortName, station })
       .then((result) => {
-        if (active) setAdvice(result)
+        if (active) setAlightAdvice(result)
       })
       .catch(() => {
-        if (active) setAdvice(undefined)
+        if (active) setAlightAdvice(undefined)
       })
     getLineCarriageCount(leg.routeShortName)
       .then((count) => {
@@ -66,28 +68,38 @@ export default function LegCarriageDetails({ leg }: Props): JSX.Element | null {
   }, [leg])
 
   const knownLength = carriageCount != null && carriageCount >= 2
-  if (!advice && !knownLength) return null
-
-  // The same boarding-advice sentences the stop schedule shows, reused for
-  // the leg: where to stand to be positioned for the rider's exit.
-  const adviceId =
-    advice?.position === 'Avant'
-      ? 'components.CarriagePositionAdvice.front'
-      : advice?.position === 'Milieu'
-      ? 'components.CarriagePositionAdvice.middle'
-      : advice?.position === 'Arrière'
-      ? 'components.CarriagePositionAdvice.back'
-      : null
+  if (!alightAdvice && !knownLength) return null
 
   return (
     <Container className="leg-carriage-details">
-      {adviceId && (
-        <FormattedMessage
-          id={adviceId}
-          values={{ carriage: advice?.carriageNumber || undefined }}
-        />
+      {alightAdvice && (
+        <div data-testid="leg-carriage-alight-advice">
+          <FormattedMessage
+            defaultMessage="Get off at {station}:"
+            id="components.CarriagePositionAdvice.alightAt"
+            values={{ station: leg.to?.name }}
+          />{' '}
+          {alightAdvice.position === 'Avant' ? (
+            <FormattedMessage
+              defaultMessage="through the carriages at the front of the train (car {carriage})"
+              id="components.GoMode.alightPosition.front"
+              values={{ carriage: alightAdvice.carriageNumber || undefined }}
+            />
+          ) : alightAdvice.position === 'Milieu' ? (
+            <FormattedMessage
+              defaultMessage="through the carriages in the middle of the train (car {carriage})"
+              id="components.GoMode.alightPosition.middle"
+              values={{ carriage: alightAdvice.carriageNumber || undefined }}
+            />
+          ) : (
+            <FormattedMessage
+              defaultMessage="through the carriages at the back of the train (car {carriage})"
+              id="components.GoMode.alightPosition.back"
+              values={{ carriage: alightAdvice.carriageNumber || undefined }}
+            />
+          )}
+        </div>
       )}
-      {advice && knownLength && ' · '}
       {knownLength && (
         <Length>
           <FormattedMessage

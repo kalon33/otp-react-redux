@@ -107,6 +107,26 @@ describe('components > go-mode > carriage position advice', () => {
     ).toBe(true)
   })
 
+  it('clamps the advised carriage to the live train length', async () => {
+    const { wrapper } = render({
+      kind: 'board',
+      line: '9',
+      liveCarriageCount: 2,
+      station: 'République',
+      targets: ['République']
+    })
+    await flushPromises()
+    wrapper.update()
+    const advice = wrapper.find('div[data-testid="carriage-position-board"]')
+    expect(advice.exists()).toBe(true)
+    // République→République is "Milieu, car 3/5" in the fixture: a 2-carriage
+    // live train cannot have a carriage 3.
+    expect(advice.text()).toContain('car 2')
+    expect(
+      wrapper.find('div[data-testid="carriage-live-count"]').exists()
+    ).toBe(true)
+  })
+
   it('renders nothing when the referential has no advice', async () => {
     const { wrapper } = render({
       kind: 'board',
