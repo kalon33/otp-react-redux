@@ -23,6 +23,13 @@ export interface CarriagePositionAdvice {
   carriageCount: number
   /** Recommended carriage, 1-based from the front of the train. */
   carriageNumber: number
+  /**
+   * True when the advice is DERIVED from the stops referential's geometry
+   * (quay centroids, exits, travel bearing) because the RATP referential
+   * does not document the station — coarser than an official row, and the
+   * UI must show it as an estimation.
+   */
+  estimated?: boolean
   /** Coarse position of the recommended carriage on the platform. */
   position: CarriagePosition
   /** The exit or connection the row documents (to_* columns). */
@@ -490,6 +497,150 @@ function squaredDistance(
   return dLat * dLat + dLon * dLon
 }
 
+export const ARRETS_RECORDS_URL =
+  'https://data.iledefrance-mobilites.fr/api/explore/v2.1/catalog/datasets/arrets/records'
+
+export const RELATIONS_ACCES_RECORDS_URL =
+  'https://data.iledefrance-mobilites.fr/api/explore/v2.1/catalog/datasets/relations-acces/records'
+
+/** One platform (arrêt de référence) centroid, from the stops referential. */
+export interface QuayPoint {
+  arrid: string
+  lat: number
+  lon: number
+}
+
+/** Quay centroids by zone d'arrêt, cached for the session. */
+const zoneQuaysCache = new Map<string, Promise<QuayPoint[]>>()
+
+/** Zone d'arrêt of an arrêt de référence, cached for the session. */
+const arretZoneCache = new Map<string, Promise<string | null>>()
+
+/** Real exits of a zone d'arrêt, cached for the session. */
+const zoneExitsCache = new Map<string, Promise<AccessPoint[]>>()
+
+/**
+ * The member platforms (arrêts de référence centroids) of a zone d'arrêt,
+ * from the IDFM stops referential — the geometry the placement estimation
+ * derives its platform axis from (flat records-API payloads, see
+ * getZoneArrets).
+ */
+export function getZoneQuays(
+  zoneId: string,
+  url: string = ARRETS_RECORDS_URL
+): Promise<QuayPoint[]> {
+  const cached = zoneQuaysCache.get(zoneId)
+  if (cached) return cached
+  const promise = fetch(
+    `${url}?where=zdaid%3D%22${encodeURIComponent(
+      zoneId
+    )}%22&select=arrid,arrgeopoint&limit=100`
+  )
+    .then((response) => {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      return response.json() as Promise<{ results?: any[] }>
+    })
+    .then((payload) => {
+      const quays: QuayPoint[] = []
+      for (const result of payload.results || []) {
+        const point = result?.arrgeopoint ?? result?.fields?.arrgeopoint
+        if (point?.lat == null || point?.lon == null) continue
+        quays.push({
+          arrid: String(result.arrid),
+          lat: point.lat,
+          lon: point.lon
+        })
+      }
+      return quays
+    })
+    .catch((error) => {
+      console.warn(
+        `Could not resolve the platforms of zone d'arrêt ${zoneId}:`,
+        error
+      )
+      return []
+    })
+  zoneQuaysCache.set(zoneId, promise)
+  return promise
+}
+
+/**
+ * The zone d'arrêt an arrêt de référence belongs to (the stops referential
+ * carries each platform's zdaid), or null when unknown.
+ */
+export function getArretZone(
+  arrid: string,
+  url: string = ARRETS_RECORDS_URL
+): Promise<string | null> {
+  const cached = arretZoneCache.get(arrid)
+  if (cached) return cached
+  const promise = fetch(
+    `${url}?where=arrid%3D%22${encodeURIComponent(
+      arrid
+    )}%22&select=zdaid&limit=1`
+  )
+    .then((response) => {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      return response.json() as Promise<{ results?: any[] }>
+    })
+    .then((payload) => {
+      const zdaid = payload.results?.[0]?.zdaid
+      return zdaid ? String(zdaid) : null
+    })
+    .catch((error) => {
+      console.warn(
+        `Could not resolve the zone d'arrêt of platform ${arrid}:`,
+        error
+      )
+      return null
+    })
+  arretZoneCache.set(arrid, promise)
+  return promise
+}
+
+/**
+ * The station's real exits: the zone d'arrêt's access points (the
+ * relations-acces referential names them, the acces one locates them).
+ */
+export function getZoneExits(
+  zoneId: string,
+  relationsUrl: string = RELATIONS_ACCES_RECORDS_URL
+): Promise<AccessPoint[]> {
+  const cached = zoneExitsCache.get(zoneId)
+  if (cached) return cached
+  const promise = fetch(
+    `${relationsUrl}?where=zdaid%3D%22${encodeURIComponent(
+      zoneId
+    )}%22&select=accid&limit=100`
+  )
+    .then((response) => {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      return response.json() as Promise<{ results?: any[] }>
+    })
+    .then(async (payload) => {
+      const exits: AccessPoint[] = []
+      for (const result of payload.results || []) {
+        const accid = String(result?.accid ?? '')
+        if (!accid) continue
+        const accessPoint = await getAccessPoint(accid)
+        if (accessPoint && accessPoint.isExit) exits.push(accessPoint)
+      }
+      return exits
+    })
+    .catch((error) => {
+      console.warn(
+        `Could not resolve the exits of zone d'arrêt ${zoneId}:`,
+        error
+      )
+      return []
+    })
+  zoneExitsCache.set(zoneId, promise)
+  return promise
+}
+
 /** Resolved zones, cached for the session (one records-API call per zone). */
 const zoneArretsCache = new Map<string, Promise<string[]>>()
 
@@ -508,7 +659,7 @@ export function getZoneArrets(
   const promise = fetch(
     `${url}?where=zdaid%3D%22${encodeURIComponent(
       zoneId
-    )}%22&select=arrid&limit=500`
+    )}%22&select=arrid&limit=100`
   )
     .then((response) => {
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
@@ -667,6 +818,7 @@ export async function getPositionnementAdvice({
   destinationPoint,
   line,
   platformId,
+  previousPoint,
   station,
   targetPlatformId
 }: {
@@ -676,6 +828,11 @@ export async function getPositionnementAdvice({
   line?: string
   /** The alight stop's GTFS id (leg.to.stop.id / legacy stopId). */
   platformId?: string | null
+  /**
+   * The previous stop of the same leg (lat/lon): the travel bearing the
+   * placement estimation needs — the front of the train points along it.
+   */
+  previousPoint?: { lat: number; lon: number } | null
   station?: string
   /** The next leg's boarding stop GTFS id: the connection to reach. */
   targetPlatformId?: string | null
@@ -711,7 +868,19 @@ export async function getPositionnementAdvice({
       if (directionCandidates.size === 1)
         return directionCandidates.values().next().value
     }
-    return exitsAdvice(referential, line, station, destinationPoint)
+    const byExits = exitsAdvice(referential, line, station, destinationPoint)
+    if (byExits) return byExits
+    // No official row for this station: derive an estimation from the
+    // stops referential's geometry (the last-transit-leg case is the most
+    // common — the rider exits the station toward their destination).
+    return estimateAdvice({
+      alightStopId: platformId,
+      carriageCount: referential.carriageCountByLine.get(
+        normalizeStationName(line || '')
+      ),
+      destinationPoint: destinationPoint ?? null,
+      previousPoint: previousPoint ?? null
+    })
   }
   const key = adviceKey(line, station, destination)
   const fromId = idfmReferenceStopId(platformId)
@@ -734,7 +903,151 @@ export async function getPositionnementAdvice({
     }
     if (advices.size === 1) return advices.values().next().value
   }
-  return referential.advice.get(key)
+  const official = referential.advice.get(key)
+  if (official) return official
+  // The RATP referential does not document this station (rider report
+  // 2026-12-05: RER A at Châtelet-les-Halles): derive an estimation from
+  // the stops referential's geometry instead.
+  return estimateAdvice({
+    alightStopId: platformId,
+    carriageCount: referential.carriageCountByLine.get(
+      normalizeStationName(line || '')
+    ),
+    destinationPoint: destinationPoint ?? null,
+    previousPoint: previousPoint ?? null
+  })
+}
+
+/** How far along the platform (meters) an exit may sit and still be "middle". */
+const ESTIMATION_MIDDLE_MAX_M = 30
+
+/**
+ * DERIVES a placement advice from the stops referential's geometry, for
+ * stations the RATP positionnement referential does not document:
+ *
+ * - the zone d'arrêt's member platforms (arrêts de référence centroids, from
+ *   the `arrets` referential) give the platform axis: the two direction
+ *   platforms sit side by side, so the axis is perpendicular to the line
+ *   joining the two most distant centroids;
+ * - the station's exits (relations-acces + acces referentials) give the
+ *   exit to aim at: the one nearest the itinerary's final destination;
+ * - the leg's previous stop gives the travel bearing — the front of the
+ *   train points along it — so the exit's projection on the axis tells
+ *   whether it sits toward the front, the middle or the back.
+ *
+ * The result is an ESTIMATION (the referential's centroids carry no platform
+ * length): coarser than an official row, and always flagged `estimated`.
+ * Degrades to undefined whenever the geometry is missing or degenerate.
+ */
+export async function estimateAdvice({
+  alightStopId,
+  carriageCount,
+  destinationPoint,
+  previousPoint
+}: {
+  alightStopId?: string | null
+  carriageCount?: number
+  destinationPoint?: { lat: number; lon: number } | null
+  previousPoint?: { lat: number; lon: number } | null
+}): Promise<CarriagePositionAdvice | undefined> {
+  if (!alightStopId) return undefined
+  // The zone d'arrêt: the GTFS id is one, or the arrêt de référence's zone.
+  let zoneId = idfmStopPlaceZoneId(alightStopId)
+  if (!zoneId) {
+    const arrid = idfmReferenceStopId(alightStopId)
+    if (!arrid) return undefined
+    zoneId = await getArretZone(arrid)
+    if (!zoneId) return undefined
+  }
+  const quays = await getZoneQuays(zoneId)
+  if (quays.length < 2) return undefined
+  // The two most distant member platforms define the cross-track line;
+  // the platform axis is perpendicular to it.
+  let best: [QuayPoint, QuayPoint, number] = [quays[0], quays[1], -1]
+  for (let i = 0; i < quays.length; i++) {
+    for (let j = i + 1; j < quays.length; j++) {
+      const d = squaredDistance(quays[i], quays[j])
+      if (d > best[2]) best = [quays[i], quays[j], d]
+    }
+  }
+  const [qa, qb] = best
+  const origin = {
+    lat: quays.reduce((sum, q) => sum + q.lat, 0) / quays.length,
+    lon: quays.reduce((sum, q) => sum + q.lon, 0) / quays.length
+  }
+  // Local meters (equirectangular): the projection threshold and the
+  // bearing check are metric, so the axis math runs in meters, not degrees.
+  const metersPerLon = 111320 * Math.cos((origin.lat * Math.PI) / 180)
+  const toMeters = (dLat: number, dLon: number) => ({
+    east: dLon * metersPerLon,
+    north: dLat * 111320
+  })
+  // The cross-track line (the two direction platforms side by side), in
+  // meters; the platform axis is its perpendicular, normalized.
+  const cross = toMeters(qa.lat - qb.lat, qa.lon - qb.lon)
+  const crossNorm = Math.hypot(cross.north, cross.east)
+  if (crossNorm < 1) return undefined
+  const axis = { east: -cross.north / crossNorm, north: cross.east / crossNorm }
+  // Travel bearing: previous stop → the station, in meters along the axis.
+  const travel = previousPoint
+    ? toMeters(origin.lat - previousPoint.lat, origin.lon - previousPoint.lon)
+    : null
+  const forward =
+    travel && Math.hypot(travel.north, travel.east) > 10
+      ? Math.sign(travel.north * axis.north + travel.east * axis.east)
+      : 0
+  // The exit to aim at: the one nearest the remaining walk; without a
+  // destination point (a mid-trip leg whose exit is unknown) the exits'
+  // centroid serves — where the station's exits concentrate.
+  const exits = await getZoneExits(zoneId)
+  if (exits.length === 0) return undefined
+  let chosen: { lat: number; lon: number } | undefined
+  if (destinationPoint) {
+    let bestDistance = Infinity
+    for (const exit of exits) {
+      const distance = squaredDistance(exit, destinationPoint)
+      if (distance < bestDistance) {
+        bestDistance = distance
+        chosen = exit
+      }
+    }
+  } else {
+    chosen = {
+      lat: exits.reduce((sum, e) => sum + e.lat, 0) / exits.length,
+      lon: exits.reduce((sum, e) => sum + e.lon, 0) / exits.length
+    }
+  }
+  if (!chosen) return undefined
+  // Where along the platform axis the exit sits, in meters, oriented
+  // toward the front.
+  const exitDelta = toMeters(chosen.lat - origin.lat, chosen.lon - origin.lon)
+  const projection = exitDelta.north * axis.north + exitDelta.east * axis.east
+  const along = forward !== 0 ? projection * forward : projection
+  const position: CarriagePosition =
+    Math.abs(along) <= ESTIMATION_MIDDLE_MAX_M
+      ? 'Milieu'
+      : along > 0
+      ? 'Avant'
+      : 'Arrière'
+  // The estimated carriage: the third of the train the position names.
+  const count =
+    typeof carriageCount === 'number' && carriageCount >= 2
+      ? carriageCount
+      : undefined
+  const carriageNumber = count
+    ? position === 'Avant'
+      ? Math.max(1, Math.round(count / 4))
+      : position === 'Arrière'
+      ? Math.max(1, count - Math.round(count / 4) + 1)
+      : Math.round((count + 1) / 2)
+    : undefined
+  return {
+    carriageCount: count || 0,
+    carriageNumber: carriageNumber || 0,
+    estimated: true,
+    position,
+    targetName: undefined
+  }
 }
 
 /**

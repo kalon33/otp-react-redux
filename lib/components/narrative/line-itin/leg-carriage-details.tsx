@@ -87,6 +87,16 @@ export default function LegCarriageDetails({ leg }: Props): JSX.Element | null {
     const isLastTransitLeg = position === transitLegs.length - 1
     const nextTransitLeg =
       position >= 0 && !isLastTransitLeg ? transitLegs[position + 1] : null
+    // The leg's previous stop before the alight one: the travel bearing
+    // the placement estimation needs (front of the train = along it).
+    const stops = (leg.intermediateStops || []).filter(
+      (stop) => stop?.lat != null && stop?.lon != null
+    )
+    const previousStop = stops[stops.length - 1] ?? leg.from
+    const previousPoint =
+      previousStop?.lat != null && previousStop?.lon != null
+        ? { lat: previousStop.lat, lon: previousStop.lon }
+        : null
     const finalLeg = legs?.at(-1)
     const destinationPoint =
       isLastTransitLeg && finalLeg?.to?.lat != null && finalLeg?.to?.lon != null
@@ -100,6 +110,8 @@ export default function LegCarriageDetails({ leg }: Props): JSX.Element | null {
       // platform has its own arrêt de référence, which the referential's
       // from_id uses), so the advice matches the direction the rider rides.
       platformId: leg.to?.stop?.gtfsId ?? leg.to?.stopId ?? null,
+
+      previousPoint,
       station: leg.to?.name,
       // The connection the rider continues on: the next transit leg's
       // boarding platform, joined exactly through its stop id.
@@ -144,6 +156,12 @@ export default function LegCarriageDetails({ leg }: Props): JSX.Element | null {
             messages={BOARD_POSITION_MESSAGES}
             position={advice.position}
           />
+          {advice.estimated && (
+            <>
+              {' '}
+              <FormattedMessage id="components.CarriagePositionAdvice.estimated" />
+            </>
+          )}
         </div>
       )}
       {advice && (
@@ -158,6 +176,12 @@ export default function LegCarriageDetails({ leg }: Props): JSX.Element | null {
             messages={ALIGHT_POSITION_MESSAGES}
             position={advice.position}
           />
+          {advice.estimated && (
+            <>
+              {' '}
+              <FormattedMessage id="components.CarriagePositionAdvice.estimated" />
+            </>
+          )}
         </div>
       )}
       {knownLength && (

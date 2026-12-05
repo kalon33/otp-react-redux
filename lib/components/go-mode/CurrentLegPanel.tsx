@@ -53,6 +53,21 @@ interface Props {
 
 const TRANSIT_MODES = new Set(['BUS', 'FERRY', 'RAIL', 'SUBWAY', 'TRAM'])
 
+/**
+ * The leg's previous stop before the alight one (the last intermediate stop,
+ * or the boarding stop) as a lat/lon point: the travel bearing the placement
+ * estimation needs. Null when the leg carries no coordinates.
+ */
+function previousStopPoint(leg: Leg): { lat: number; lon: number } | null {
+  const stops = (leg.intermediateStops || []).filter(
+    (stop) => stop?.lat != null && stop?.lon != null
+  )
+  const previous = stops[stops.length - 1] ?? leg.from
+  return previous?.lat != null && previous?.lon != null
+    ? { lat: previous.lat, lon: previous.lon }
+    : null
+}
+
 const CurrentLegPanel = ({
   arrived,
   boardingStopData,
@@ -81,6 +96,7 @@ const CurrentLegPanel = ({
           leg={leg}
           onChooseBus={onChooseBus}
           onExit={onExit}
+          previousPoint={previousStopPoint(leg)}
           progress={progress}
           targetPlatformId={targetPlatformId ?? null}
         />

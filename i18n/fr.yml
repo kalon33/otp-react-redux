@@ -1170,6 +1170,7 @@ components:
   CarriagePositionAdvice:
     alightAt: "Descente à {station} :"
     boardAt: "Montée à {station} :"
+    estimated: "(estimation)"
     summaryTitle: "Positionnement dans la rame"
     back: Placez-vous à l'arrière de la rame (voiture {carriage})
     front: Placez-vous à l'avant de la rame (voiture {carriage})

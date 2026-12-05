@@ -50,6 +50,11 @@ interface Props {
    */
   platformId?: string | null
   /**
+   * The leg's previous stop (lat/lon): the travel bearing the placement
+   * estimation needs when the referential does not document the station.
+   */
+  previousPoint?: Point | null
+  /**
    * The station the advice is keyed on in the IDFM referential
    * (positionnement-dans-la-rame): from_name is the ALIGHT station — where
    * the rider gets off — for both kinds, because the referential answers
@@ -81,6 +86,7 @@ async function resolveCarriageAdvice({
   destinationPoint,
   line,
   platformId,
+  previousPoint,
   station,
   targetPlatformId,
   targets
@@ -88,6 +94,8 @@ async function resolveCarriageAdvice({
   destinationPoint?: Point | null
   line: string
   platformId?: string | null
+  /** The leg's previous stop: the travel bearing for the estimation. */
+  previousPoint?: Point | null
   station: string
   targetPlatformId?: string | null
   targets: string[]
@@ -98,6 +106,7 @@ async function resolveCarriageAdvice({
       destination: target,
       line,
       platformId,
+      previousPoint,
       station,
       targetPlatformId
     })
@@ -108,6 +117,7 @@ async function resolveCarriageAdvice({
     destinationPoint,
     line,
     platformId,
+    previousPoint,
     station,
     targetPlatformId
   })
@@ -126,6 +136,7 @@ const GoModeCarriagePositionAdvice = ({
   line,
   liveCarriageCount,
   platformId,
+  previousPoint,
   station,
   targetPlatformId,
   targets
@@ -138,6 +149,12 @@ const GoModeCarriagePositionAdvice = ({
   const destinationPointKey = destinationPoint
     ? `${destinationPoint.lat},${destinationPoint.lon}`
     : ''
+  // Same keying for the previous stop (the estimation's travel bearing).
+  const previousPointKey = previousPoint
+    ? `${previousPoint.lat},${previousPoint.lon}`
+    : ''
+  const previousPointResolved =
+    previousPointKey && previousPoint ? previousPoint : undefined
   const point =
     destinationPointKey && destinationPoint ? destinationPoint : undefined
 
@@ -152,6 +169,7 @@ const GoModeCarriagePositionAdvice = ({
       destinationPoint: point ?? null,
       line,
       platformId,
+      previousPoint: previousPointResolved ?? null,
       station,
       targetPlatformId,
       targets: candidateTargets
@@ -169,6 +187,7 @@ const GoModeCarriagePositionAdvice = ({
     destinationPointKey,
     line,
     platformId,
+    previousPointKey,
     station,
     targetPlatformId,
     targetsKey
@@ -221,6 +240,12 @@ const GoModeCarriagePositionAdvice = ({
           id="components.CarriagePositionAdvice.back"
           values={{ carriage }}
         />
+      )}
+      {advice.estimated && (
+        <>
+          {' '}
+          <FormattedMessage id="components.CarriagePositionAdvice.estimated" />
+        </>
       )}
       {liveCount != null && (
         <AdviceLine data-testid="carriage-live-count">

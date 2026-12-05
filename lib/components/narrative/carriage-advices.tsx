@@ -9,6 +9,21 @@ import {
 
 const TRANSIT_MODES = new Set(['BUS', 'FERRY', 'RAIL', 'SUBWAY', 'TRAM'])
 
+/**
+ * The leg's previous stop before the alight one (the last intermediate
+ * stop, or the boarding stop), as a lat/lon point: the travel bearing for
+ * the placement estimation. Undefined when the leg carries no coordinates.
+ */
+function previousStopPoint(leg: Leg): { lat: number; lon: number } | null {
+  const stops = (leg.intermediateStops || []).filter(
+    (stop) => stop?.lat != null && stop?.lon != null
+  )
+  const previous = stops[stops.length - 1] ?? leg.from
+  return previous?.lat != null && previous?.lon != null
+    ? { lat: previous.lat, lon: previous.lon }
+    : null
+}
+
 export interface LegAdvices {
   /** How to get off by the arrival station's exit. */
   alight?: CarriagePositionAdvice
@@ -79,6 +94,9 @@ export function useLegCarriageAdvices(
       // connection row. The last transit leg has no next one — the rider
       // exits the station — so the station's exits are summarized.
       const nextLeg = legs[index + 1]
+      // The leg's previous stop: the travel bearing the placement
+      // estimation needs (front of the train = along it).
+      const previousPoint = previousStopPoint(leg)
       getPositionnementAdvice({
         destination: nextLeg ? leg.to?.name : undefined,
         destinationPoint: nextLeg ? null : destinationPoint,
@@ -87,6 +105,8 @@ export function useLegCarriageAdvices(
         // platform has its own arrêt de référence, which the referential's
         // from_id uses), so the advice matches the direction the rider rides.
         platformId: leg.to?.stop?.gtfsId ?? leg.to?.stopId ?? null,
+
+        previousPoint,
         station: leg.to?.name,
         targetPlatformId: nextLeg
           ? nextLeg.from?.stop?.gtfsId ?? nextLeg.from?.stopId ?? null
@@ -137,6 +157,14 @@ export function carriageAdviceLinesForLeg(
   intl: ReturnType<typeof useIntl>,
   entry: LegAdvices
 ): string[] {
+  // A DERIVED advice (station the RATP referential does not document) is
+  // coarser than an official row: it says so, in every surface.
+  const suffix =
+    entry.board?.estimated || entry.alight?.estimated
+      ? ` ${intl.formatMessage({
+          id: 'components.CarriagePositionAdvice.estimated'
+        })}`
+      : ''
   const lines: string[] = []
   const boardId = carriageAdviceMessageId(entry.board, 'board')
   if (boardId) {
@@ -162,5 +190,5 @@ export function carriageAdviceLinesForLeg(
       )}`
     )
   }
-  return lines
+  return lines.map((line) => `${line}${suffix}`)
 }

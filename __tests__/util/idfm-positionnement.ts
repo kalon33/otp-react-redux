@@ -700,3 +700,107 @@ describe('the flat records-API payloads (live ODS answers)', () => {
     })
   })
 })
+
+describe('the placement estimation (stations the referential lacks)', () => {
+  // A two-platform station: the quays sit side by side along an east-west
+  // cross line, so the platform axis runs north-south. The rider travels
+  // north (previous stop south of the station) and their destination sits
+  // near the northern exit: the front of the train points at it.
+  const ZONE = '473875'
+  const QUAYS = [
+    { arrgeopoint: { lat: 48.8, lon: 2.31 }, arrid: '473919' },
+    { arrgeopoint: { lat: 48.8, lon: 2.32 }, arrid: '473920' }
+  ]
+  const ACCES: Record<string, { accgeopoint: any; accisexit: string }> = {
+    50148700: { accgeopoint: { lat: 48.803, lon: 2.315 }, accisexit: 'true' },
+    50148701: { accgeopoint: { lat: 48.797, lon: 2.315 }, accisexit: 'true' }
+  }
+  const mockFetch = () =>
+    jest.fn((url: string) => {
+      if (String(url).includes('/datasets/arrets/records')) {
+        return Promise.resolve({
+          json: () => Promise.resolve({ results: QUAYS }),
+          ok: true,
+          status: 200
+        })
+      }
+      if (String(url).includes('/datasets/relations-acces/records')) {
+        return Promise.resolve({
+          json: () =>
+            Promise.resolve({
+              results: [{ accid: '50148700' }, { accid: '50148701' }]
+            }),
+          ok: true,
+          status: 200
+        })
+      }
+      if (String(url).includes('/datasets/acces/records')) {
+        const accid = String(url).match(/accid%3D%22(\d+)%22/)?.[1]
+        return Promise.resolve({
+          json: () => Promise.resolve({ results: [ACCES[accid ?? ''] ?? {}] }),
+          ok: true,
+          status: 200
+        })
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        text: () =>
+          Promise.resolve(
+            'from_type,from_id,from_name,line_id,line_name,to_type,to_id,to_name,position_average,position,position_max,equipment_type\n'
+          )
+      })
+    })
+
+  it('derives front/middle/back from the quays, exits and travel bearing', async () => {
+    const util = freshUtil()
+    // @ts-expect-error partial fetch mock
+    global.fetch = mockFetch()
+
+    // Destination near the NORTHERN exit, traveling north: the exit the
+    // rider aims at sits toward the front of the train.
+    const front = await util.estimateAdvice({
+      alightStopId: 'IDFM:monomodalStopPlace:473875',
+      carriageCount: 8,
+      destinationPoint: { lat: 48.8025, lon: 2.315 },
+      previousPoint: { lat: 48.79, lon: 2.315 }
+    })
+    expect(front).toMatchObject({
+      carriageNumber: 2,
+      estimated: true,
+      position: 'Avant'
+    })
+
+    // Destination near the SOUTHERN exit: the back of the train.
+    const back = await util.estimateAdvice({
+      alightStopId: 'IDFM:monomodalStopPlace:473875',
+      carriageCount: 8,
+      destinationPoint: { lat: 48.7975, lon: 2.315 },
+      previousPoint: { lat: 48.79, lon: 2.315 }
+    })
+    expect(back).toMatchObject({ estimated: true, position: 'Arrière' })
+
+    // Without an alight zone there is no geometry to derive from.
+    expect(
+      await util.estimateAdvice({
+        alightStopId: null,
+        destinationPoint: { lat: 48.8025, lon: 2.315 }
+      })
+    ).toBeUndefined()
+  })
+
+  it('serves the estimation through getPositionnementAdvice when the referential has no row', async () => {
+    const util = freshUtil()
+    // @ts-expect-error partial fetch mock
+    global.fetch = mockFetch()
+
+    const advice = await util.getPositionnementAdvice({
+      destination: 'Somewhere',
+      line: 'A',
+      platformId: 'IDFM:monomodalStopPlace:473875',
+      previousPoint: { lat: 48.79, lon: 2.315 },
+      station: 'Nation'
+    })
+    expect(advice).toMatchObject({ estimated: true })
+  })
+})

@@ -119,6 +119,11 @@ interface Props {
   /** goMode.planStopOffer — set when "I'm on the bus" went straight to the
    * plan's stop; names the trip it is about. */
   planStopOffer?: { tripId: string } | null
+  /**
+   * The leg's previous stop (lat/lon): the travel bearing the placement
+   * estimation needs when the referential does not document the station.
+   */
+  previousPoint?: { lat: number; lon: number } | null
   progress: TripProgress
   /** goMode.riding — the evidenced fact that the rider is aboard this leg. */
   riding?: { legIndex: number } | null
@@ -157,6 +162,7 @@ const TransitProgress = ({
   onExit,
   pickAnotherAlightStop,
   planStopOffer,
+  previousPoint,
   progress,
   riding,
   targetPlatformId,
@@ -439,6 +445,7 @@ const TransitProgress = ({
             line={leg.routeShortName}
             liveCarriageCount={tripVehicle?.carriageCount ?? null}
             platformId={leg.to?.stop?.gtfsId ?? leg.to?.stopId ?? null}
+            previousPoint={previousPoint ?? null}
             station={leg.to?.name}
             targetPlatformId={targetPlatformId ?? null}
             targets={[leg.to?.name, headsign]}
@@ -605,6 +612,7 @@ const TransitProgress = ({
               line={leg.routeShortName}
               liveCarriageCount={tripVehicle?.carriageCount ?? null}
               platformId={leg.to?.stop?.gtfsId ?? leg.to?.stopId ?? null}
+              previousPoint={previousPoint ?? null}
               station={leg.to?.name}
               targetPlatformId={targetPlatformId ?? null}
               targets={[leg.to?.name]}
