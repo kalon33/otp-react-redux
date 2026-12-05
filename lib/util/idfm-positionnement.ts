@@ -1028,12 +1028,19 @@ function mapServerAdvice(body: any): CarriagePositionAdvice | null {
   }
   const derived = body?.derived
   if (derived && positions.includes(derived.position)) {
+    // The exit the estimation aims at, when the server picked one: its
+    // official number (exit_number) and street (exit_name).
+    const exitName = derived.exit_name ? String(derived.exit_name) : undefined
     return {
       carriageCount: Number(body?.carriage_count) || 0,
       carriageNumber: Number(derived.carriage) || 0,
       estimated: true,
       position: derived.position,
-      targetName: undefined
+      targetName: exitName,
+      targetShortName: derived.exit_number
+        ? String(derived.exit_number)
+        : undefined,
+      targetType: exitName ? 'access_point' : undefined
     }
   }
   return null

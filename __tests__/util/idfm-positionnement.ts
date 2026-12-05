@@ -934,7 +934,12 @@ describe('the live_transit_world server fallback (carriageAdvice.apiBaseUrl)', (
         json: () =>
           Promise.resolve({
             carriage_count: 8,
-            derived: { carriage: 8, position: 'Arrière' },
+            derived: {
+              carriage: 8,
+              exit_name: 'pl. du Grand Ouest',
+              exit_number: '2',
+              position: 'Arrière'
+            },
             line: 'D'
           }),
         ok: true,
@@ -953,6 +958,12 @@ describe('the live_transit_world server fallback (carriageAdvice.apiBaseUrl)', (
       carriageNumber: 8,
       estimated: true,
       position: 'Arrière'
+    })
+    // The server-picked exit's identity rides along, like the local paths.
+    expect(advice).toMatchObject({
+      targetName: 'pl. du Grand Ouest',
+      targetShortName: '2',
+      targetType: 'access_point'
     })
   })
 
