@@ -1146,7 +1146,6 @@ components:
     estimated: "(estimated)"
     exit: "Exit {exit} ({name})"
     exitName: "Exit {name}"
-    summaryTitle: "Where to stand in the train"
     back: Board at the back of the train (car {carriage})
     backNoCarriage: Board at the back of the train
     front: Board at the front of the train (car {carriage})
@@ -1386,6 +1385,8 @@ config:
     flex-service: Flex Service
     flex-service-colon: 'Flex Service:'
 otpUi:
+  PrintableItinerary:
+    depart: <strong>Depart</strong> from <strong>{place}</strong>
   AccessLegBody:
     RentedVehicleSubheader:
       dropoffRental: Drop off {company} {vehicleType} {vehicleName} at {dropoffLocation}

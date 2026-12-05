@@ -46,12 +46,29 @@ jobs:
         run: yarn check:i18n-en-fr
       - name: Run tests
         run: yarn unit
+      # The mock OTP graph comes from the host the PERCY_MOCK_CONFIG_BASE
+      # secret names. Without the secret the download would fail on a
+      # malformed URL, so the a11y tests are skipped instead — set the
+      # secret to run them.
+      - name: Check the a11y mock config (or skip the a11y tests)
+        env:
+          MOCK_CONFIG_BASE: ${{ secrets.PERCY_MOCK_CONFIG_BASE }}
+        run: >
+          if [ -z "$MOCK_CONFIG_BASE" ]; then
+            echo "PERCY_MOCK_CONFIG_BASE not set: skipping the a11y tests";
+            echo "SKIP_A11Y=1" >> "$GITHUB_ENV";
+          fi
       - name: Download latest OTP (for a11y tests)
+        if: env.SKIP_A11Y != '1'
         run: yarn percy-otp-download
       - name: Download graph.obj for OTP server (for a11y tests)
+        if: env.SKIP_A11Y != '1'
         run: >
-          curl -O ${{ secrets.PERCY_MOCK_CONFIG_BASE }}/graph.obj
+          curl -O "$PERCY_MOCK_CONFIG_BASE/graph.obj"
+        env:
+          PERCY_MOCK_CONFIG_BASE: ${{ secrets.PERCY_MOCK_CONFIG_BASE }}
       - name: Run a11y tests
+        if: env.SKIP_A11Y != '1'
         run: yarn a11y-test
 
       # at this point, the build is successful

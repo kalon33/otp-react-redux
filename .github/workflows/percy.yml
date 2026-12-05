@@ -37,16 +37,32 @@ jobs:
           distribution: temurin
           java-version: '27'
       - name: Download Percy configs
+        # The mock graph and HAR configs come from the host the
+        # PERCY_MOCK_CONFIG_BASE secret names. Without the secret the
+        # download would fail on a malformed URL — the pixel tests are
+        # skipped instead (the snapshot step already skips without its
+        # token), so the job stops failing on every push. Set the secret
+        # to run them.
+        env:
+          MOCK_CONFIG_BASE: ${{ secrets.PERCY_MOCK_CONFIG_BASE }}
         run: >
-          curl -O ${{ secrets.PERCY_MOCK_CONFIG_BASE }}/graph.obj &&
+          if [ -z "$MOCK_CONFIG_BASE" ]; then
+            echo "PERCY_MOCK_CONFIG_BASE not set: skipping the pixel tests";
+            echo "SKIP_PIXEL_TESTS=1" >> "$GITHUB_ENV";
+            exit 0;
+          fi &&
+          curl -O "$MOCK_CONFIG_BASE/graph.obj" &&
           cd percy &&
-          curl -O ${{ secrets.PERCY_MOCK_CONFIG_BASE }}/har-mock-config${{ matrix.suffix }}.yml && 
-          curl -O ${{ secrets.PERCY_MOCK_CONFIG_BASE }}/har-mock-config${{ matrix.suffix }}.js
+          curl -O "$MOCK_CONFIG_BASE/har-mock-config${{ matrix.suffix }}.yml" && 
+          curl -O "$MOCK_CONFIG_BASE/har-mock-config${{ matrix.suffix }}.js"
       - name: Download latest OTP
+        if: env.SKIP_PIXEL_TESTS != '1'
         run: yarn percy-otp-download
       - name: Install npm packages using cache
+        if: env.SKIP_PIXEL_TESTS != '1'
         uses: bahmutov/npm-install@v1
       - name: Build OTP-RR
+        if: env.SKIP_PIXEL_TESTS != '1'
         run: yarn build
         env:
           YAML_CONFIG: ./percy/har-mock-config${{ matrix.suffix }}.yml
@@ -56,6 +72,7 @@ jobs:
       # The token is read at run time, not in the `if`, because GitHub does not
       # allow dynamic `secrets[...]` lookups inside step conditionals.
       - name: Take Percy Snapshots
+        if: env.SKIP_PIXEL_TESTS != '1'
         run: |
           if [ -z "$PERCY_TOKEN" ]; then
             echo "Percy token not configured; skipping visual snapshots."

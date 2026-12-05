@@ -1176,7 +1176,6 @@ components:
     estimated: "(estimation)"
     exit: "Sortie {exit} ({name})"
     exitName: "Sortie {name}"
-    summaryTitle: "Positionnement dans la rame"
     back: Placez-vous à l'arrière de la rame (voiture {carriage})
     backNoCarriage: Placez-vous à l'arrière de la rame
     front: Placez-vous à l'avant de la rame (voiture {carriage})
@@ -1428,6 +1427,8 @@ config:
     flex-service: Service Flex
     flex-service-colon: "Service Flex :"
 otpUi:
+  PrintableItinerary:
+    depart: <strong>Partez</strong> de <strong>{place}</strong>
   coreUtils:
     legRouteName:
       # Route name with trip short name added
