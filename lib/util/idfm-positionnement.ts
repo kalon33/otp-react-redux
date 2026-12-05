@@ -378,7 +378,12 @@ export function getPositionnementReferential(
  * each direction's platform has its own arrêt de référence.
  */
 export function idfmReferenceStopId(gtfsId?: string | null): string | null {
-  const match = /^(?:IDFM:)?(\d+)$/.exec(String(gtfsId || '').trim())
+  // OTP2 scopes the plan response's gtfs ids with the feed id
+  // ("1:IDFM:22158"), which this referential's ids never carry: the optional
+  // scope prefix is stripped, or every id join silently failed (rider report
+  // 2026-12-05: no estimation, no connection join, anywhere beyond the
+  // name-keyed lookups).
+  const match = /^(?:\w+:)?(?:IDFM:)?(\d+)$/.exec(String(gtfsId || '').trim())
   return match ? match[1] : null
 }
 
@@ -388,7 +393,9 @@ export function idfmReferenceStopId(gtfsId?: string | null): string | null {
  * métro/bus/tram platforms are arrêts de référence instead and return null).
  */
 export function idfmStopPlaceZoneId(gtfsId?: string | null): string | null {
-  const match = /^IDFM:monomodalStopPlace:(\d+)$/.exec(
+  // The plan response's feed scope ("1:IDFM:monomodalStopPlace:58728") is
+  // stripped: the zone id itself never carries it (see idfmReferenceStopId).
+  const match = /^(?:\w+:)?IDFM:monomodalStopPlace:(\d+)$/.exec(
     String(gtfsId || '').trim()
   )
   return match ? match[1] : null
@@ -887,7 +894,39 @@ async function resolveAdviceLocally({
   if (fromId) {
     const byPlatform = referential.adviceByPlatform.get(`${fromId}|${key}`)
     if (byPlatform) return byPlatform
-    return referential.advice.get(key)
+    const byName = referential.advice.get(key)
+    if (byName) return byName
+    // The referential documents this station's exits under street names, not
+    // the station name the lookup keys on (rider report 2026-12-05: m4 at
+    // Porte d'Orléans). The ALIGHT platform's rows still name the direction
+    // (each direction's platform has its own arrêt de référence): summarize
+    // them, keeping the most frequent (position, carriage).
+    const directionPrefix = `${fromId}|${[
+      normalizeStationName(line),
+      normalizeStationName(station)
+    ].join('|')}|`
+    const rows: CarriagePositionAdvice[] = []
+    referential.adviceByPlatform.forEach((candidate, platformKey) => {
+      if (platformKey.startsWith(directionPrefix)) rows.push(candidate)
+    })
+    const direction = mostFrequentAdvice(rows)
+    if (direction) return direction
+    // Undocumented station: the exits summary, else the geometric estimation.
+    const byExits = await exitsAdvice(
+      referential,
+      line,
+      station,
+      destinationPoint
+    )
+    if (byExits) return byExits
+    return estimateAdvice({
+      alightStopId: platformId,
+      carriageCount: referential.carriageCountByLine.get(
+        normalizeStationName(line || '')
+      ),
+      destinationPoint: destinationPoint ?? null,
+      previousPoint: previousPoint ?? null
+    })
   }
   // A RER/Transilien stop place: resolve its platforms through the stops
   // referential and keep their advice when they agree — a zone carries all
@@ -905,9 +944,15 @@ async function resolveAdviceLocally({
   }
   const official = referential.advice.get(key)
   if (official) return official
-  // The RATP referential does not document this station (rider report
-  // 2026-12-05: RER A at Châtelet-les-Halles): derive an estimation from
-  // the stops referential's geometry instead.
+  // Documented station, undocumented target: summarize its documented exits
+  // (better than geometry — real rows), else derive the estimation.
+  const byExits = await exitsAdvice(
+    referential,
+    line,
+    station,
+    destinationPoint
+  )
+  if (byExits) return byExits
   return estimateAdvice({
     alightStopId: platformId,
     carriageCount: referential.carriageCountByLine.get(

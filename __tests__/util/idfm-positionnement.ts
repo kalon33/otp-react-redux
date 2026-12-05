@@ -361,7 +361,12 @@ describe('util > idfm-positionnement', () => {
     it('extracts the arrêt de référence number of GTFS ids', () => {
       expect(idfmReferenceStopId('IDFM:22178')).toBe('22178')
       expect(idfmReferenceStopId('22178')).toBe('22178')
+      // The plan response scopes gtfs ids with the feed id (rider report
+      // 2026-12-05: without this every id join failed, silencing the
+      // estimations of all RER legs).
+      expect(idfmReferenceStopId('1:IDFM:22178')).toBe('22178')
       // RER/Transilien stop places carry no arrêt de référence.
+      expect(idfmReferenceStopId('1:IDFM:monomodalStopPlace:58728')).toBeNull()
       expect(idfmReferenceStopId('IDFM:monomodalStopPlace:58728')).toBeNull()
       expect(idfmReferenceStopId(undefined)).toBeNull()
       expect(idfmReferenceStopId('')).toBeNull()
@@ -467,6 +472,10 @@ describe('util > idfm-positionnement', () => {
 
     it('extracts the zone d’arrêt number of GTFS stop places', () => {
       expect(idfmStopPlaceZoneId('IDFM:monomodalStopPlace:58728')).toBe('58728')
+      // The plan response scopes gtfs ids with the feed id.
+      expect(idfmStopPlaceZoneId('1:IDFM:monomodalStopPlace:58728')).toBe(
+        '58728'
+      )
       expect(idfmStopPlaceZoneId('IDFM:22178')).toBeNull()
       expect(idfmStopPlaceZoneId(undefined)).toBeNull()
     })
