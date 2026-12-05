@@ -804,3 +804,182 @@ describe('the placement estimation (stations the referential lacks)', () => {
     expect(advice).toMatchObject({ estimated: true })
   })
 })
+
+describe('the live_transit_world server fallback (carriageAdvice.apiBaseUrl)', () => {
+  // The local resolution runs first (all the platform/connection joins live
+  // there); the server is consulted only when it documents nothing, so a
+  // throttled open-data portal cannot silence the legs beyond the first.
+  const emptyLocal = () =>
+    jest.fn((url: string) => {
+      // Every IDFM open-data call answers nothing: no official row, no
+      // estimation geometry.
+      if (String(url).includes('data.iledefrance-mobilites.fr')) {
+        return Promise.resolve({
+          json: () => Promise.resolve({ results: [] }),
+          ok: true,
+          status: 200,
+          text: () => Promise.resolve('')
+        })
+      }
+      return Promise.reject(new Error('unexpected ' + String(url)))
+    })
+
+  it('answers the official advice when the local resolution finds nothing', async () => {
+    const util = freshUtil()
+    const fetchMock = emptyLocal()
+    // @ts-expect-error partial fetch mock
+    global.fetch = fetchMock
+    util.configureCarriageAdviceEndpoint('https://ltw.example/')
+
+    fetchMock.mockImplementation((url: string) => {
+      if (String(url).startsWith('https://ltw.example/api/carriage-position')) {
+        return Promise.resolve({
+          json: () =>
+            Promise.resolve({
+              advice: {
+                position: 2,
+                position_average: 'Avant',
+                position_max: 5
+              },
+              carriage_count: 5,
+              line: 'A'
+            }),
+          ok: true,
+          status: 200
+        })
+      }
+      return emptyLocal()(url)
+    })
+
+    const advice = await util.getPositionnementAdvice({
+      line: 'A',
+      platformId: 'IDFM:monomodalStopPlace:45102',
+      previousPoint: { lat: 48.8443, lon: 2.3742 },
+      station: 'Châtelet-Les-Halles'
+    })
+    expect(advice).toMatchObject({
+      carriageCount: 5,
+      carriageNumber: 2,
+      position: 'Avant'
+    })
+    const serverCall = fetchMock.mock.calls
+      .map((call) => String(call[0]))
+      .find((url) =>
+        url.startsWith('https://ltw.example/api/carriage-position')
+      )
+    expect(serverCall).toContain('stop_id=IDFM%3AmonomodalStopPlace%3A45102')
+    expect(serverCall).toContain('prev_lat=48.8443')
+    expect(serverCall).toContain('station=Ch%C3%A2telet-Les-Halles')
+  })
+
+  it('answers the derived estimation, flagged estimated', async () => {
+    const util = freshUtil()
+    // @ts-expect-error partial fetch mock
+    global.fetch = jest.fn((url: string) => {
+      if (String(url).includes('data.iledefrance-mobilites.fr')) {
+        return Promise.resolve({
+          json: () => Promise.resolve({ results: [] }),
+          ok: true,
+          status: 200,
+          text: () => Promise.resolve('')
+        })
+      }
+      return Promise.resolve({
+        json: () =>
+          Promise.resolve({
+            carriage_count: 8,
+            derived: { carriage: 8, position: 'Arrière' },
+            line: 'D'
+          }),
+        ok: true,
+        status: 200
+      })
+    })
+    util.configureCarriageAdviceEndpoint('https://ltw.example')
+
+    const advice = await util.getPositionnementAdvice({
+      destination: 'Évry-Courcouronnes',
+      line: 'D',
+      station: 'Évry-Courcouronnes'
+    })
+    expect(advice).toMatchObject({
+      carriageCount: 8,
+      carriageNumber: 8,
+      estimated: true,
+      position: 'Arrière'
+    })
+  })
+
+  it('is not consulted when the local resolution answers', async () => {
+    const util = freshUtil()
+    // The referential CSV documents line 6 at Nation: the local lookup
+    // answers, so the server must not even be asked.
+    const NATION_CSV = [
+      'from_type,from_id,from_name,line_id,line_name,to_type,to_id,to_name,position_average,position,position_max,equipment_type',
+      'stop_point,22080,Nation,C01376,6,stop_point,21919,Nation,Milieu,3,6,'
+    ].join('\n')
+    // @ts-expect-error partial fetch mock
+    global.fetch = jest.fn((url: string) =>
+      Promise.resolve({
+        json: () => Promise.resolve({ results: [] }),
+        ok: true,
+        status: 200,
+        text: () =>
+          Promise.resolve(
+            String(url).includes('positionnement-dans-la-rame')
+              ? NATION_CSV
+              : ''
+          )
+      })
+    )
+    util.configureCarriageAdviceEndpoint('https://ltw.example')
+
+    const advice = await util.getPositionnementAdvice({
+      line: '6',
+      station: 'Nation'
+    })
+    expect(advice).toMatchObject({ carriageNumber: 3, position: 'Milieu' })
+    for (const call of (global.fetch as jest.Mock).mock.calls) {
+      expect(String(call[0])).not.toContain('ltw.example')
+    }
+  })
+
+  it('resolves to undefined when the server documents neither', async () => {
+    const util = freshUtil()
+    // @ts-expect-error partial fetch mock
+    global.fetch = jest.fn((url: string) => {
+      if (String(url).includes('data.iledefrance-mobilites.fr')) {
+        return Promise.resolve({
+          json: () => Promise.resolve({ results: [] }),
+          ok: true,
+          status: 200,
+          text: () => Promise.resolve('')
+        })
+      }
+      return Promise.resolve({
+        json: () => Promise.resolve({ advice: null, derived: null }),
+        ok: true,
+        status: 200
+      })
+    })
+    util.configureCarriageAdviceEndpoint('https://ltw.example')
+
+    expect(
+      await util.getPositionnementAdvice({ line: 'A', station: 'Nowhere' })
+    ).toBeUndefined()
+  })
+
+  it('is inert without a configured endpoint (standalone deployments)', async () => {
+    const util = freshUtil()
+    const fetchMock = emptyLocal()
+    // @ts-expect-error partial fetch mock
+    global.fetch = fetchMock
+
+    expect(
+      await util.getPositionnementAdvice({ line: 'A', station: 'Nowhere' })
+    ).toBeUndefined()
+    for (const call of fetchMock.mock.calls) {
+      expect(String(call[0])).not.toContain('api/carriage-position')
+    }
+  })
+})

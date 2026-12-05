@@ -56,6 +56,18 @@ export interface ApiConfig {
   v2?: boolean
 }
 
+/**
+ * The carriage placement advice (where to stand on the platform) resolver's
+ * server fallback: a live_transit_world instance whose /api/carriage-position
+ * answers with its startup-loaded referentials when the IDFM open-data
+ * resolution documents nothing. Unset: standalone resolution against the
+ * IDFM open data only.
+ */
+export interface CarriageAdviceConfig {
+  /** Base URL (no trailing slash), e.g. https://map.spiralo.net */
+  apiBaseUrl?: string
+}
+
 /** Application side menu */
 export interface AppMenuItemConfig {
   children?: AppMenuItemConfig[]
@@ -525,6 +537,8 @@ export interface AppConfig {
   brandClickable?: boolean
   branding?: string
   bugsnag?: BugsnagConfig
+  /** The carriage placement advice's server fallback (see CarriageAdviceConfig). */
+  carriageAdvice?: CarriageAdviceConfig
   co2?: CO2Config
   companies?: Company[]
   dateTime?: DateTimeConfig

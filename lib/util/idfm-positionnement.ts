@@ -813,7 +813,7 @@ async function exitsAdvice(
  * which names the advice without any name ambiguity. Without a destination,
  * the station's exits are summarized instead (the rider's exit is unknown).
  */
-export async function getPositionnementAdvice({
+async function resolveAdviceLocally({
   destination,
   destinationPoint,
   line,
@@ -915,6 +915,141 @@ export async function getPositionnementAdvice({
     ),
     destinationPoint: destinationPoint ?? null,
     previousPoint: previousPoint ?? null
+  })
+}
+
+/**
+ * The live_transit_world carriage-position API base, when one is configured
+ * (configureCarriageAdviceEndpoint): the fallback advice server. Its
+ * referentials (positionnement-dans-la-rame + the stops referential it
+ * derives estimations from) are loaded once at ITS startup, so one request
+ * per leg replaces the dozens of IDFM open-data calls a locally-derived
+ * estimation needs — the answer survives an open-data portal that throttles
+ * or fails the rider's browser (rider report 2026-12-05: advice on the first
+ * transit leg only, the parallel legs' open-data calls collapsing).
+ */
+let carriageAdviceApiBase: string | null = null
+
+/**
+ * Sets the live_transit_world base URL (e.g. https://map.spiralo.net) whose
+ * /api/carriage-position serves as the advice fallback. Unset (the default,
+ * standalone deployments): every lookup runs against the IDFM open data.
+ */
+export function configureCarriageAdviceEndpoint(apiBaseUrl?: string | null) {
+  carriageAdviceApiBase = apiBaseUrl ? apiBaseUrl.replace(/\/+$/, '') : null
+}
+
+/**
+ * Maps a live_transit_world /api/carriage-position answer to this module's
+ * advice shape: the official row (`advice`), else the derived estimation
+ * (`derived`, always flagged `estimated`). Null when the server documents
+ * neither — its referentials were not loaded, or the station is unknown.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function mapServerAdvice(body: any): CarriagePositionAdvice | null {
+  const positions: CarriagePosition[] = ['Avant', 'Milieu', 'Arrière']
+  const advice = body?.advice
+  if (advice && positions.includes(advice.position_average)) {
+    return {
+      carriageCount: Number(body?.carriage_count) || 0,
+      carriageNumber: Number(advice.position) || 0,
+      position: advice.position_average,
+      targetName: undefined
+    }
+  }
+  const derived = body?.derived
+  if (derived && positions.includes(derived.position)) {
+    return {
+      carriageCount: Number(body?.carriage_count) || 0,
+      carriageNumber: Number(derived.carriage) || 0,
+      estimated: true,
+      position: derived.position,
+      targetName: undefined
+    }
+  }
+  return null
+}
+
+/**
+ * The advice of the live_transit_world carriage-position endpoint, when one
+ * is configured: the official row or the derived estimation, in one request.
+ * Undefined when no endpoint is configured, when the request fails (the local
+ * resolution already ran and found nothing — silence is honest), or when the
+ * server documents neither.
+ */
+async function serverAdvice(args: {
+  destination?: string
+  destinationPoint?: { lat: number; lon: number } | null
+  line: string
+  platformId?: string | null
+  previousPoint?: { lat: number; lon: number } | null
+  station: string
+}): Promise<CarriagePositionAdvice | undefined> {
+  if (!carriageAdviceApiBase) return undefined
+  const query = new URLSearchParams({ line: args.line, station: args.station })
+  if (args.destination) query.set('destination', args.destination)
+  if (args.platformId) query.set('stop_id', args.platformId)
+  if (args.destinationPoint) {
+    query.set('dest_lat', String(args.destinationPoint.lat))
+    query.set('dest_lon', String(args.destinationPoint.lon))
+  }
+  if (args.previousPoint) {
+    query.set('prev_lat', String(args.previousPoint.lat))
+    query.set('prev_lon', String(args.previousPoint.lon))
+  }
+  try {
+    const response = await fetch(
+      `${carriageAdviceApiBase}/api/carriage-position?${query.toString()}`,
+      // AbortSignal.timeout is absent from older runtimes (jsdom); a request
+      // without a deadline is better than no fallback at all.
+      { signal: AbortSignal.timeout?.(5000) }
+    )
+    if (!response.ok) return undefined
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const body = (await response.json()) as any
+    return mapServerAdvice(body) ?? undefined
+  } catch (error) {
+    console.warn(
+      `Could not resolve the carriage advice from ${carriageAdviceApiBase}:`,
+      error
+    )
+    return undefined
+  }
+}
+
+/**
+ * Looks up where to stand in the train, resolving locally against the IDFM
+ * open data first (all the platform/connection joins live there) and falling
+ * back to the configured live_transit_world endpoint when the local
+ * resolution documents nothing — its server-side referentials answer in one
+ * request, robust to a throttling open-data portal.
+ */
+export async function getPositionnementAdvice(args: {
+  destination?: string
+  /** The itinerary's final destination (lat/lon): picks the exit nearest the remaining walk. */
+  destinationPoint?: { lat: number; lon: number } | null
+  line?: string
+  /** The alight stop's GTFS id (leg.to.stop.id / legacy stopId). */
+  platformId?: string | null
+  /**
+   * The previous stop of the same leg (lat/lon): the travel bearing the
+   * estimation needs — the front of the train points along it.
+   */
+  previousPoint?: { lat: number; lon: number } | null
+  station?: string
+  /** The next leg's boarding stop GTFS id: the connection to reach. */
+  targetPlatformId?: string | null
+}): Promise<CarriagePositionAdvice | undefined> {
+  if (!args.line || !args.station) return undefined
+  const local = await resolveAdviceLocally(args)
+  if (local) return local
+  return serverAdvice({
+    destination: args.destination,
+    destinationPoint: args.destinationPoint,
+    line: args.line,
+    platformId: args.platformId,
+    previousPoint: args.previousPoint,
+    station: args.station
   })
 }
 
