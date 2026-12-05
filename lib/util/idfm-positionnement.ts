@@ -35,6 +35,11 @@ export interface CarriagePositionAdvice {
   /** The exit or connection the row documents (to_* columns). */
   targetId?: string
   targetName?: string
+  /**
+   * The exit's official number (acces referential's accshortname), when the
+   * row targets an exit: "Sortie 3 — r. des Blagis".
+   */
+  targetShortName?: string
   targetType?: CarriageTargetType
 }
 
@@ -427,6 +432,10 @@ export interface AccessPoint {
   isExit: boolean
   lat: number
   lon: number
+  /** The exit's street (accname): "av. du Trône". */
+  name?: string
+  /** The exit's official number (accshortname): 1, 2, … */
+  shortName?: string
 }
 
 /** Access points, cached per accid for the session (one records-API call). */
@@ -446,7 +455,7 @@ export function getAccessPoint(
   const promise = fetch(
     `${url}?where=accid%3D%22${encodeURIComponent(
       accid
-    )}%22&select=accisexit,accgeopoint&limit=1`
+    )}%22&select=accisexit,accgeopoint,accname,accshortname&limit=1`
   )
     .then((response) => {
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
@@ -480,7 +489,12 @@ export function getAccessPoint(
             .trim()
             .toLowerCase() === 'true',
         lat: point.lat,
-        lon: point.lon
+        lon: point.lon,
+        name: fields?.accname ? String(fields.accname) : undefined,
+        shortName:
+          fields?.accshortname != null && fields.accshortname !== ''
+            ? String(fields.accshortname)
+            : undefined
       }
     })
     .catch((error) => {
@@ -793,6 +807,16 @@ async function exitsAdvice(
       if (distance < bestDistance) {
         bestDistance = distance
         best = exit
+        // The chosen exit's own identity (number + street, from the acces
+        // referential): the rider is told WHICH exit, not just where to
+        // stand in the train.
+        if (accessPoint.shortName || accessPoint.name) {
+          best = {
+            ...best,
+            targetName: accessPoint.name ?? best.targetName,
+            targetShortName: accessPoint.shortName
+          }
+        }
       }
     }
     if (best) return best
@@ -1069,6 +1093,32 @@ async function serverAdvice(args: {
  * resolution documents nothing — its server-side referentials answer in one
  * request, robust to a throttling open-data portal.
  */
+/**
+ * Attaches the exit's identity (official number accshortname + street
+ * accname, from the acces referential) to an advice whose target is an
+ * access point the positionnement row names only by its accid: every
+ * lookup path (direction summary, exits aggregation) tells WHICH exit.
+ */
+async function enrichExitIdentity(
+  advice?: CarriagePositionAdvice
+): Promise<CarriagePositionAdvice | undefined> {
+  if (
+    !advice ||
+    advice.targetShortName ||
+    advice.targetType !== 'access_point' ||
+    !advice.targetId
+  ) {
+    return advice
+  }
+  const accessPoint = await getAccessPoint(advice.targetId)
+  if (!accessPoint || !accessPoint.isExit) return advice
+  return {
+    ...advice,
+    targetName: accessPoint.name ?? advice.targetName,
+    targetShortName: accessPoint.shortName
+  }
+}
+
 export async function getPositionnementAdvice(args: {
   destination?: string
   /** The itinerary's final destination (lat/lon): picks the exit nearest the remaining walk. */
@@ -1086,7 +1136,7 @@ export async function getPositionnementAdvice(args: {
   targetPlatformId?: string | null
 }): Promise<CarriagePositionAdvice | undefined> {
   if (!args.line || !args.station) return undefined
-  const local = await resolveAdviceLocally(args)
+  const local = await enrichExitIdentity(await resolveAdviceLocally(args))
   if (local) return local
   return serverAdvice({
     destination: args.destination,
@@ -1181,7 +1231,7 @@ export async function estimateAdvice({
   // centroid serves — where the station's exits concentrate.
   const exits = await getZoneExits(zoneId)
   if (exits.length === 0) return undefined
-  let chosen: { lat: number; lon: number } | undefined
+  let chosen: AccessPoint | { lat: number; lon: number } | undefined
   if (destinationPoint) {
     let bestDistance = Infinity
     for (const exit of exits) {
@@ -1221,12 +1271,19 @@ export async function estimateAdvice({
       ? Math.max(1, count - Math.round(count / 4) + 1)
       : Math.round((count + 1) / 2)
     : undefined
+  // The chosen exit's identity (number + street) when a real exit was
+  // picked: the estimation tells WHICH exit to aim at, like the official rows.
+  const exitIdentity =
+    chosen && (chosen as AccessPoint).name != null
+      ? (chosen as AccessPoint)
+      : undefined
   return {
     carriageCount: count || 0,
     carriageNumber: carriageNumber || 0,
     estimated: true,
     position,
-    targetName: undefined
+    targetName: exitIdentity?.name,
+    targetShortName: exitIdentity?.shortName
   }
 }
 

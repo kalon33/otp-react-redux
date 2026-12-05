@@ -1,7 +1,8 @@
-import { FormattedMessage } from 'react-intl'
+import { FormattedMessage, useIntl } from 'react-intl'
 import React, { useEffect, useState } from 'react'
 import styled from 'styled-components'
 
+import { carriageExitLine } from '../narrative/carriage-advices'
 import {
   CarriagePositionAdvice,
   getPositionnementAdvice
@@ -193,7 +194,10 @@ const GoModeCarriagePositionAdvice = ({
     targetsKey
   ])
 
+  const intl = useIntl()
   if (!advice) return null
+
+  const exitLine = carriageExitLine(intl, advice)
 
   const liveCount =
     typeof liveCarriageCount === 'number' && liveCarriageCount > 0
@@ -246,6 +250,9 @@ const GoModeCarriagePositionAdvice = ({
           {' '}
           <FormattedMessage id="components.CarriagePositionAdvice.estimated" />
         </>
+      )}
+      {kind === 'alight' && exitLine && (
+        <AdviceLine data-testid="carriage-position-exit">{exitLine}</AdviceLine>
       )}
       {liveCount != null && (
         <AdviceLine data-testid="carriage-live-count">

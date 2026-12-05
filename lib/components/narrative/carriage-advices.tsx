@@ -131,6 +131,33 @@ export function useLegCarriageAdvices(
   return advices
 }
 
+/**
+ * The exit the rider should take at the alight station, as localized text:
+ * the acces referential's official exit number and street ("Sortie 3 —
+ * r. des Blagis"), when the advice names one. Null when the advice targets
+ * a connection platform instead, or nothing.
+ */
+export function carriageExitLine(
+  intl: ReturnType<typeof useIntl>,
+  advice?: CarriagePositionAdvice
+): string | null {
+  if (!advice) return null
+  const isExit =
+    advice.targetType === 'access_point' ||
+    (advice.estimated && advice.targetName)
+  if (!isExit || !advice.targetName) return null
+  if (advice.targetShortName) {
+    return intl.formatMessage(
+      { id: 'components.CarriagePositionAdvice.exit' },
+      { exit: advice.targetShortName, name: advice.targetName }
+    )
+  }
+  return intl.formatMessage(
+    { id: 'components.CarriagePositionAdvice.exitName' },
+    { name: advice.targetName }
+  )
+}
+
 export function carriageAdviceMessageId(
   advice: CarriagePositionAdvice | undefined,
   kind: 'alight' | 'board'
@@ -189,6 +216,9 @@ export function carriageAdviceLinesForLeg(
         { carriage: entry.alight?.carriageNumber || undefined }
       )}`
     )
+    // The exit to take there, when the advice names one.
+    const exitLine = carriageExitLine(intl, entry.alight)
+    if (exitLine) lines.push(exitLine)
   }
   return lines.map((line) => `${line}${suffix}`)
 }

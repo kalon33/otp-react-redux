@@ -256,7 +256,12 @@ describe('util > idfm-positionnement', () => {
       const util = freshUtil()
       const fetchMock = fetchMockFor({
         463201: { accgeopoint: { lat: 48.84, lon: 2.379 }, accisexit: 'false' },
-        463202: { accgeopoint: { lat: 48.84, lon: 2.379 }, accisexit: 'true' },
+        463202: {
+          accgeopoint: { lat: 48.84, lon: 2.379 },
+          accisexit: 'true',
+          accname: 'Boulevard de Bercy',
+          accshortname: 7
+        },
         463203: { accgeopoint: { lat: 48.79, lon: 2.3 }, accisexit: 'true' }
       })
       // @ts-expect-error partial fetch Response
@@ -272,6 +277,9 @@ describe('util > idfm-positionnement', () => {
       expect(advice?.targetId).toBe('463202')
       expect(advice?.position).toBe('Arrière')
       expect(advice?.carriageNumber).toBe(7)
+      // The chosen exit's official number and street are carried along.
+      expect(advice?.targetShortName).toBe('7')
+      expect(advice?.targetName).toBe('Boulevard de Bercy')
     })
 
     it('aggregates the exits when no destination point is known', async () => {
@@ -286,13 +294,15 @@ describe('util > idfm-positionnement', () => {
         line: '14',
         station: 'Bercy'
       })
-      // No destination point: no records call is made and the exits are
-      // summarized by the most frequent position (all distinct pairs tie at
-      // one, and the lexicographic tiebreak picks Arrière, carriage 6).
+      // No destination point: the exits are summarized by the most frequent
+      // position (all distinct pairs tie at one, and the lexicographic
+      // tiebreak picks Arrière, carriage 6) — and the chosen row's access
+      // point is resolved so the exit's identity (number + street) rides
+      // along, like every other path.
       expect(advice?.targetType).toBe('access_point')
       const urls = fetchMock.mock.calls.map(([url]) => String(url))
       expect(urls.some((url) => url.includes('/datasets/acces/records'))).toBe(
-        false
+        true
       )
     })
   })
@@ -720,9 +730,27 @@ describe('the placement estimation (stations the referential lacks)', () => {
     { arrgeopoint: { lat: 48.8, lon: 2.31 }, arrid: '473919' },
     { arrgeopoint: { lat: 48.8, lon: 2.32 }, arrid: '473920' }
   ]
-  const ACCES: Record<string, { accgeopoint: any; accisexit: string }> = {
-    50148700: { accgeopoint: { lat: 48.803, lon: 2.315 }, accisexit: 'true' },
-    50148701: { accgeopoint: { lat: 48.797, lon: 2.315 }, accisexit: 'true' }
+  const ACCES: Record<
+    string,
+    {
+      accgeopoint: any
+      accisexit: string
+      accname?: string
+      accshortname?: number
+    }
+  > = {
+    50148700: {
+      accgeopoint: { lat: 48.803, lon: 2.315 },
+      accisexit: 'true',
+      accname: 'av. du Trône',
+      accshortname: 1
+    },
+    50148701: {
+      accgeopoint: { lat: 48.797, lon: 2.315 },
+      accisexit: 'true',
+      accname: 'bd Voltaire',
+      accshortname: 4
+    }
   }
   const mockFetch = () =>
     jest.fn((url: string) => {
@@ -779,6 +807,11 @@ describe('the placement estimation (stations the referential lacks)', () => {
       estimated: true,
       position: 'Avant'
     })
+    // The chosen exit's identity is carried along: WHICH exit to take.
+    expect(front).toMatchObject({
+      targetName: 'av. du Trône',
+      targetShortName: '1'
+    })
 
     // Destination near the SOUTHERN exit: the back of the train.
     const back = await util.estimateAdvice({
@@ -788,6 +821,10 @@ describe('the placement estimation (stations the referential lacks)', () => {
       previousPoint: { lat: 48.79, lon: 2.315 }
     })
     expect(back).toMatchObject({ estimated: true, position: 'Arrière' })
+    expect(back).toMatchObject({
+      targetName: 'bd Voltaire',
+      targetShortName: '4'
+    })
 
     // Without an alight zone there is no geometry to derive from.
     expect(

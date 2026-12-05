@@ -1,8 +1,9 @@
-import { FormattedMessage } from 'react-intl'
+import { FormattedMessage, useIntl } from 'react-intl'
 import { Leg } from '@opentripplanner/types'
 import React, { useContext, useEffect, useState } from 'react'
 import styled from 'styled-components'
 
+import { carriageExitLine } from '../carriage-advices'
 import {
   CarriagePositionAdvice,
   getLineCarriageCount,
@@ -139,8 +140,10 @@ export default function LegCarriageDetails({ leg }: Props): JSX.Element | null {
     }
   }, [leg, legs])
 
+  const intl = useIntl()
   const knownLength = carriageCount != null && carriageCount >= 2
   if (!advice && !knownLength) return null
+  const exitLine = carriageExitLine(intl, advice)
 
   return (
     <Container className="leg-carriage-details">
@@ -181,6 +184,9 @@ export default function LegCarriageDetails({ leg }: Props): JSX.Element | null {
               {' '}
               <FormattedMessage id="components.CarriagePositionAdvice.estimated" />
             </>
+          )}
+          {exitLine && (
+            <div data-testid="leg-carriage-exit-advice">{exitLine}</div>
           )}
         </div>
       )}

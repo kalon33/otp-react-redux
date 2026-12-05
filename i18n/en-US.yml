@@ -1141,6 +1141,8 @@ components:
     alightAt: "Get off at {station}:"
     boardAt: "Board at {station}:"
     estimated: "(estimated)"
+    exit: "Exit {exit} ({name})"
+    exitName: "Exit {name}"
     summaryTitle: "Where to stand in the train"
     back: Board at the back of the train (car {carriage})
     front: Board at the front of the train (car {carriage})

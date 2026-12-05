@@ -80,4 +80,29 @@ describe('narrative > copy text > per-leg carriage advices', () => {
     expect(bare).not.toContain('Board at')
     expect(bare.split('\n\n').length).toBe(3)
   })
+
+  it('names the exit to take when the advice carries one', () => {
+    const withExit = attachLegAdvicesToText(
+      BASE_TEXT,
+      [
+        {
+          alight: {
+            carriageCount: 8,
+            carriageNumber: 5,
+            position: 'Arrière',
+            targetName: 'Boulevard de Bercy',
+            targetShortName: '7',
+            targetType: 'access_point'
+          },
+          fromName: 'Picpus',
+          legIndex: 1,
+          line: '6',
+          toName: 'Bercy'
+        }
+      ],
+      intl
+    )
+    const metroBlock = withExit.split('\n\n')[1]
+    expect(metroBlock).toContain('Exit 7 (Boulevard de Bercy)')
+  })
 })
