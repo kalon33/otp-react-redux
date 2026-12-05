@@ -142,3 +142,40 @@ describe('narrative > copy text > per-leg carriage advices', () => {
     expect(metroBlock).toContain('Exit 7 (Boulevard de Bercy)')
   })
 })
+
+describe('narrative > copy text > advice placement', () => {
+  it('puts the board advice under the departure line, the alight advice at the end', () => {
+    // Rider request 2026-12-05: each advice reads where it happens — the
+    // board advice right under the leg's departure line, the alight advice
+    // (and the exit) after the block, i.e. after the arrival line.
+    const text = attachLegAdvicesToText(
+      BASE_TEXT,
+      [
+        {
+          alight: {
+            carriageCount: 8,
+            carriageNumber: 5,
+            position: 'Arrière'
+          },
+          board: {
+            carriageCount: 8,
+            carriageNumber: 5,
+            position: 'Arrière'
+          },
+          fromName: 'Picpus',
+          legIndex: 1,
+          line: '6',
+          toName: 'Bercy'
+        }
+      ],
+      intl
+    )
+    const lines = text.split('\n\n')[1].split('\n')
+    expect(lines[0]).toContain('Board the 6 toward KDIT at Picpus')
+    expect(lines[1]).toContain('Board at Picpus:')
+    expect(lines[2]).toContain('Ride 4 minutes')
+    const lastLine = lines[lines.length - 1]
+    expect(lastLine).toContain('Get off at Bercy:')
+    // The exit (none here) would follow the alight line.
+  })
+})

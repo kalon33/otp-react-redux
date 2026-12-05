@@ -19,7 +19,6 @@ interface Point {
 
 const AdviceLine = styled.div`
   color: inherit;
-  font-size: 90%;
   margin: 6px 0 0;
 `
 

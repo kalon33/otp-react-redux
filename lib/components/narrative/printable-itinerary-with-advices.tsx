@@ -15,7 +15,8 @@ import TransitLeg from '@opentripplanner/printable-itinerary/lib/transit-leg'
 import { AppConfig } from '../../util/config-types'
 
 import {
-  carriageAdviceLinesForLeg,
+  carriageAlightLinesForLeg,
+  carriageBoardLinesForLeg,
   LegAdvices,
   useLegCarriageAdvices
 } from './carriage-advices'
@@ -88,14 +89,24 @@ export default function PrintableItineraryWithAdvices({
         </Styled.LegBody>
       </Styled.CollapsedTop>
       {legs.map((leg: Leg, k: number) => {
-        const adviceLines = advicesByLegIndex.has(k)
-          ? carriageAdviceLinesForLeg(
-              intl,
-              advicesByLegIndex.get(k) as LegAdvices
-            )
-          : []
+        // The BOARD advice renders BEFORE its leg — where the rider boards;
+        // the ALIGHT advice after it — where they get off (rider request
+        // 2026-12-05: the descent advice belongs at the arrival stop, not
+        // above the leg).
+        const entry = advicesByLegIndex.get(k)
+        const boardLines = entry ? carriageBoardLinesForLeg(intl, entry) : []
+        const alightLines = entry ? carriageAlightLinesForLeg(intl, entry) : []
         return (
           <Fragment key={k}>
+            {boardLines.length > 0 && (
+              <Styled.CollapsedTop>
+                <Styled.LegBody>
+                  {boardLines.map((line) => (
+                    <Styled.LegDetail key={line}>{line}</Styled.LegDetail>
+                  ))}
+                </Styled.LegBody>
+              </Styled.CollapsedTop>
+            )}
             {leg.transitLeg ? (
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
               <TransitLeg
@@ -126,10 +137,10 @@ export default function PrintableItineraryWithAdvices({
                 LegIcon={LegIcon}
               />
             )}
-            {adviceLines.length > 0 && (
+            {alightLines.length > 0 && (
               <Styled.CollapsedTop>
                 <Styled.LegBody>
-                  {adviceLines.map((line) => (
+                  {alightLines.map((line) => (
                     <Styled.LegDetail key={line}>{line}</Styled.LegDetail>
                   ))}
                 </Styled.LegBody>

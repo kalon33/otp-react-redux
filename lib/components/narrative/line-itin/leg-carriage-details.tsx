@@ -12,8 +12,12 @@ import {
 
 import ItineraryLegsContext from './itinerary-legs-context'
 
+/**
+ * The advice lines sit in the leg's own text flow (rider request
+ * 2026-12-05: the 85% size read as fine print next to the "Ride 5 minutes"
+ * line): no smaller font, just a little air above.
+ */
 const Container = styled.div`
-  font-size: 85%;
   margin-top: 4px;
 `
 
@@ -26,7 +30,7 @@ interface PositionTextProps {
   messages: { carriage: string; noCarriage: string }
 }
 
-/** One position wording, so the render below stays linear. */
+/** One position wording, so the renders below stay linear. */
 function PositionText({ carriage, messages }: PositionTextProps): JSX.Element {
   // No carriage to name (neither the referential nor the fleet table
   // documents this line's train length): the wording omits "(voiture …)"
@@ -46,20 +50,18 @@ interface Props {
 }
 
 /**
- * The train composition of a transit leg of an itinerary, from the IDFM
- * open-data "positionnement-dans-la-rame" referential: where to stand on the
- * boarding platform (to be positioned for the rider's exit at the end of the
- * leg, or the connection they continue on), and the line's train length.
- * Renders nothing when the referential documents neither — outside the IDFM
- * metro/RER network this is always the case.
+ * The leg's positionnement advice (IDFM positionnement-dans-la-rame) and
+ * train length, resolved once per leg.
  *
- * The component receives only its own leg, so the itinerary legs it lives in
+ * The hook receives only its own leg, so the itinerary legs it lives in
  * come from the context the itinerary body provides: they name the next
  * transit leg's boarding platform (the exact connection join, through its
  * stop id) and, for the last transit leg, the itinerary's final destination
  * (the exit geometrically closest to the remaining walk is chosen).
  */
-export default function LegCarriageDetails({ leg }: Props): JSX.Element | null {
+function useLegCarriageAdvice(
+  leg: Leg
+): [CarriagePositionAdvice | undefined, number | undefined] {
   const legs = useContext(ItineraryLegsContext)
   const [advice, setAdvice] = useState<CarriagePositionAdvice | undefined>()
   const [carriageCount, setCarriageCount] = useState<number | undefined>()
@@ -130,10 +132,21 @@ export default function LegCarriageDetails({ leg }: Props): JSX.Element | null {
     }
   }, [leg, legs])
 
-  const intl = useIntl()
+  return [advice, carriageCount]
+}
+
+/**
+ * Where to stand on the BOARDING platform of a transit leg of an itinerary
+ * (to be positioned for the rider's exit at the end of the leg, or the
+ * connection they continue on), plus the line's train length. Rendered in
+ * the leg's subheader: the advice sits where the rider boards.
+ * Renders nothing when the referential documents neither — outside the
+ * IDFM metro/RER network this is always the case.
+ */
+export function LegBoardCarriageDetails({ leg }: Props): JSX.Element | null {
+  const [advice, carriageCount] = useLegCarriageAdvice(leg)
   const knownLength = carriageCount != null && carriageCount >= 2
   if (!advice && !knownLength) return null
-  const exitLine = carriageExitLine(intl, advice)
 
   return (
     <Container className="leg-carriage-details">
@@ -156,28 +169,6 @@ export default function LegCarriageDetails({ leg }: Props): JSX.Element | null {
           )}
         </div>
       )}
-      {advice && (
-        <div data-testid="leg-carriage-alight-advice">
-          <FormattedMessage
-            defaultMessage="Get off at {station}:"
-            id="components.CarriagePositionAdvice.alightAt"
-            values={{ station: leg.to?.name }}
-          />{' '}
-          <PositionText
-            carriage={advice.carriageNumber || undefined}
-            messages={CARRIAGE_MESSAGE_IDS[advice.position].alight}
-          />
-          {advice.estimated && (
-            <>
-              {' '}
-              <FormattedMessage id="components.CarriagePositionAdvice.estimated" />
-            </>
-          )}
-          {exitLine && (
-            <div data-testid="leg-carriage-exit-advice">{exitLine}</div>
-          )}
-        </div>
-      )}
       {knownLength && (
         <Length>
           <FormattedMessage
@@ -190,3 +181,43 @@ export default function LegCarriageDetails({ leg }: Props): JSX.Element | null {
     </Container>
   )
 }
+
+/**
+ * Where to be in the train to come out right at the leg's ARRIVAL station,
+ * and the exit to take there. Rendered at the end of the leg body — the
+ * rider reads it where they get off, not above the leg they are about to
+ * ride (rider request 2026-12-05).
+ */
+export function LegAlightCarriageDetails({ leg }: Props): JSX.Element | null {
+  const [advice] = useLegCarriageAdvice(leg)
+  const intl = useIntl()
+  if (!advice) return null
+  const exitLine = carriageExitLine(intl, advice)
+
+  return (
+    <Container className="leg-carriage-details">
+      <div data-testid="leg-carriage-alight-advice">
+        <FormattedMessage
+          defaultMessage="Get off at {station}:"
+          id="components.CarriagePositionAdvice.alightAt"
+          values={{ station: leg.to?.name }}
+        />{' '}
+        <PositionText
+          carriage={advice.carriageNumber || undefined}
+          messages={CARRIAGE_MESSAGE_IDS[advice.position].alight}
+        />
+        {advice.estimated && (
+          <>
+            {' '}
+            <FormattedMessage id="components.CarriagePositionAdvice.estimated" />
+          </>
+        )}
+        {exitLine && (
+          <div data-testid="leg-carriage-exit-advice">{exitLine}</div>
+        )}
+      </div>
+    </Container>
+  )
+}
+
+export default LegBoardCarriageDetails

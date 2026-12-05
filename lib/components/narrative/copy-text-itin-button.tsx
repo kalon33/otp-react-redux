@@ -12,7 +12,8 @@ import { AppConfig } from '../../util/config-types'
 import { AppReduxState } from '../../util/state-types'
 
 import {
-  carriageAdviceLinesForLeg,
+  carriageAlightLinesForLeg,
+  carriageBoardLinesForLeg,
   LegAdvices,
   useLegCarriageAdvices
 } from './carriage-advices'
@@ -35,11 +36,22 @@ export function attachLegAdvicesToText(
 ): string {
   const blocks = baseText.split('\n\n')
   for (const entry of advices) {
-    const lines = carriageAdviceLinesForLeg(intl, entry)
-    if (lines.length === 0 || entry.legIndex < 0) continue
+    if (entry.legIndex < 0) continue
     const block = blocks[entry.legIndex]
     if (block == null) continue
-    blocks[entry.legIndex] = `${block}\n${lines.join('\n')}`
+    // The BOARD advice right under the leg's departure line, the ALIGHT
+    // advice after the arrival line — the rider reads each where it
+    // happens (rider request 2026-12-05), not both at the block's end.
+    const boardLines = carriageBoardLinesForLeg(intl, entry)
+    const alightLines = carriageAlightLinesForLeg(intl, entry)
+    if (boardLines.length === 0 && alightLines.length === 0) continue
+    const lines = block.split('\n')
+    blocks[entry.legIndex] = [
+      lines[0] ?? '',
+      ...boardLines,
+      ...lines.slice(1),
+      ...alightLines
+    ].join('\n')
   }
   return blocks.join('\n\n')
 }

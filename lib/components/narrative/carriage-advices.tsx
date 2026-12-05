@@ -252,7 +252,11 @@ export function carriageAdviceMessageId(
  * (per-leg integration, rider request 2026-12-04: a summary block appended at
  * the end of the text made the advice impractical to read along the steps).
  */
-export function carriageAdviceLinesForLeg(
+/**
+ * The BOARD advice of one leg as plain localized text lines — where to
+ * stand on the boarding platform. Rendered at the leg's departure stop.
+ */
+export function carriageBoardLinesForLeg(
   intl: ReturnType<typeof useIntl>,
   entry: LegAdvices
 ): string[] {
@@ -264,33 +268,61 @@ export function carriageAdviceLinesForLeg(
           id: 'components.CarriagePositionAdvice.estimated'
         })}`
       : ''
-  const lines: string[] = []
   const boardId = carriageAdviceMessageId(entry.board, 'board')
-  if (boardId) {
-    lines.push(
-      `${intl.formatMessage(
-        { id: 'components.CarriagePositionAdvice.boardAt' },
-        { station: entry.fromName }
-      )} ${intl.formatMessage(
-        { id: boardId },
-        { carriage: entry.board?.carriageNumber || undefined }
-      )}`
-    )
-  }
+  if (!boardId) return []
+  return [
+    `${intl.formatMessage(
+      { id: 'components.CarriagePositionAdvice.boardAt' },
+      { station: entry.fromName }
+    )} ${intl.formatMessage(
+      { id: boardId },
+      { carriage: entry.board?.carriageNumber || undefined }
+    )}${suffix}`
+  ]
+}
+
+/**
+ * The ALIGHT advice of one leg as plain localized text lines — where to be
+ * in the train to come out right, and the exit to take there. Rendered at
+ * the leg's arrival stop (rider request 2026-12-05: the descent advice
+ * belongs where the rider gets off, not above the leg).
+ */
+export function carriageAlightLinesForLeg(
+  intl: ReturnType<typeof useIntl>,
+  entry: LegAdvices
+): string[] {
+  const suffix =
+    entry.board?.estimated || entry.alight?.estimated
+      ? ` ${intl.formatMessage({
+          id: 'components.CarriagePositionAdvice.estimated'
+        })}`
+      : ''
   const alightId = carriageAdviceMessageId(entry.alight, 'alight')
-  if (alightId) {
-    lines.push(
-      `${intl.formatMessage(
-        { id: 'components.CarriagePositionAdvice.alightAt' },
-        { station: entry.toName }
-      )} ${intl.formatMessage(
-        { id: alightId },
-        { carriage: entry.alight?.carriageNumber || undefined }
-      )}`
-    )
-    // The exit to take there, when the advice names one.
-    const exitLine = carriageExitLine(intl, entry.alight)
-    if (exitLine) lines.push(exitLine)
-  }
+  if (!alightId) return []
+  const lines = [
+    `${intl.formatMessage(
+      { id: 'components.CarriagePositionAdvice.alightAt' },
+      { station: entry.toName }
+    )} ${intl.formatMessage(
+      { id: alightId },
+      { carriage: entry.alight?.carriageNumber || undefined }
+    )}`
+  ]
+  // The exit to take there, when the advice names one.
+  const exitLine = carriageExitLine(intl, entry.alight)
+  if (exitLine) lines.push(exitLine)
   return lines.map((line) => `${line}${suffix}`)
+}
+
+/**
+ * One leg's full positionnement advice as plain localized text lines.
+ */
+export function carriageAdviceLinesForLeg(
+  intl: ReturnType<typeof useIntl>,
+  entry: LegAdvices
+): string[] {
+  return [
+    ...carriageBoardLinesForLeg(intl, entry),
+    ...carriageAlightLinesForLeg(intl, entry)
+  ]
 }

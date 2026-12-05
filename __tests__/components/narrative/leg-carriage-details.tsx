@@ -9,7 +9,9 @@ import {
   getMockInitialState,
   mockWithProvider
 } from '../../test-utils/mock-data/store'
-import LegCarriageDetails from '../../../lib/components/narrative/line-itin/leg-carriage-details'
+import LegCarriageDetails, {
+  LegAlightCarriageDetails
+} from '../../../lib/components/narrative/line-itin/leg-carriage-details'
 
 /** Jest maps i18n/*.yml to {}, so read the shipped English copy. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -82,17 +84,41 @@ describe('components > narrative > leg carriage details', () => {
     await flushPromises()
     wrapper.update()
     const text = wrapper.text()
+    // The BOARD advice (the subheader's half): where to stand when
+    // boarding, plus the line's train length. The ALIGHT half is not
+    // rendered here — it lives at the leg's arrival stop (rider request
+    // 2026-12-05).
+    expect(text).toContain('Board at Picpus:')
+    expect(text).toContain('Board at the back of the train (car 5)')
+    expect(text).toContain('Train of 5 carriages')
+    expect(text).not.toContain('Get off at Bercy:')
+    wrapper.unmount()
+  })
+
+  it('shows the alight advice and the exit at the arrival stop (footer half)', async () => {
+    const { wrapper } = mockWithProvider(
+      LegAlightCarriageDetails,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      {
+        leg: {
+          from: { name: 'Picpus' },
+          routeShortName: '6',
+          to: { name: 'Bercy', stop: { gtfsId: 'IDFM:22178' } }
+        }
+      } as any,
+      getMockInitialState(),
+      messages
+    )
+    await flushPromises()
+    wrapper.update()
+    const text = wrapper.text()
     // Keyed on the leg's ALIGHT station (Bercy): come out at the back,
     // car 5, with the station named.
     expect(text).toContain('Get off at Bercy:')
     expect(text).toContain(
       'through the carriages at the back of the train (car 5)'
     )
-    // The same single fact, worded at boarding: where to stand when boarding.
-    expect(text).toContain('Board at Picpus:')
-    expect(text).toContain('Board at the back of the train (car 5)')
-    // The line's train length (position_max of the semicolon export).
-    expect(text).toContain('Train of 5 carriages')
+    expect(text).not.toContain('Board at Picpus:')
     wrapper.unmount()
   })
 
@@ -115,12 +141,27 @@ describe('components > narrative > leg carriage details', () => {
     )
     await flushPromises()
     wrapper.update()
-    const text = wrapper.text()
-    expect(text).toContain('Get off at Bercy:')
-    expect(text).toContain(
+    const { wrapper: alightWrapper } = mockWithProvider(
+      LegAlightCarriageDetails,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      {
+        leg: {
+          from: { name: 'Picpus' },
+          routeShortName: '6',
+          to: { name: 'Bercy', stop: { gtfsId: 'IDFM:463128' } }
+        }
+      } as any,
+      getMockInitialState(),
+      messages
+    )
+    await flushPromises()
+    alightWrapper.update()
+    const alightText = alightWrapper.text()
+    expect(alightText).toContain('Get off at Bercy:')
+    expect(alightText).toContain(
       'through the carriages at the front of the train (car 1)'
     )
-    expect(text).toContain('Train of 5 carriages')
+    alightWrapper.unmount()
     wrapper.unmount()
   })
 
