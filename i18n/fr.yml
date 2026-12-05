@@ -1171,6 +1171,8 @@ components:
     alightAt: "Descente à {station} :"
     boardAt: "Montée à {station} :"
     estimated: "(estimation)"
+    exit: "Sortie {exit} ({name})"
+    exitName: "Sortie {name}"
     summaryTitle: "Positionnement dans la rame"
     back: Placez-vous à l'arrière de la rame (voiture {carriage})
     front: Placez-vous à l'avant de la rame (voiture {carriage})
