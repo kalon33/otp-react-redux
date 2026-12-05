@@ -81,6 +81,42 @@ describe('narrative > copy text > per-leg carriage advices', () => {
     expect(bare.split('\n\n').length).toBe(3)
   })
 
+  it('omits the carriage when the referential documents none (estimations)', () => {
+    // Rider report 2026-12-05: the SNCF-run RER branches carry no train
+    // length in the positionnement referential, so the derived estimation
+    // has a position but no carriage — the wording must not show an empty
+    // "(voiture …)".
+    const text = attachLegAdvicesToText(
+      BASE_TEXT,
+      [
+        {
+          alight: {
+            carriageCount: 0,
+            carriageNumber: 0,
+            estimated: true,
+            position: 'Avant'
+          },
+          board: {
+            carriageCount: 0,
+            carriageNumber: 0,
+            estimated: true,
+            position: 'Avant'
+          },
+          fromName: 'Massy - Palaiseau',
+          legIndex: 1,
+          line: 'C',
+          toName: 'Bibliothèque François Mitterrand'
+        }
+      ],
+      intl
+    )
+    const metroBlock = text.split('\n\n')[1]
+    expect(metroBlock).toContain('Board at the front of the train')
+    expect(metroBlock).toContain('Get off through the carriages at the front')
+    expect(metroBlock).not.toContain('(car ')
+    expect(metroBlock).toContain('(estimated)')
+  })
+
   it('names the exit to take when the advice carries one', () => {
     const withExit = attachLegAdvicesToText(
       BASE_TEXT,

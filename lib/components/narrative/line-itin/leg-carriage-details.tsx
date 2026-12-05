@@ -3,7 +3,7 @@ import { Leg } from '@opentripplanner/types'
 import React, { useContext, useEffect, useState } from 'react'
 import styled from 'styled-components'
 
-import { carriageExitLine } from '../carriage-advices'
+import { CARRIAGE_MESSAGE_IDS, carriageExitLine } from '../carriage-advices'
 import {
   CarriagePositionAdvice,
   getLineCarriageCount,
@@ -21,32 +21,22 @@ const Length = styled.span`
   white-space: nowrap;
 `
 
-/** The messages naming a carriage position, keyed by the referential's value. */
-const BOARD_POSITION_MESSAGES = {
-  Arrière: 'components.CarriagePositionAdvice.back',
-  Avant: 'components.CarriagePositionAdvice.front',
-  Milieu: 'components.CarriagePositionAdvice.middle'
-} as const
-
-const ALIGHT_POSITION_MESSAGES = {
-  Arrière: 'components.GoMode.alightPosition.back',
-  Avant: 'components.GoMode.alightPosition.front',
-  Milieu: 'components.GoMode.alightPosition.middle'
-} as const
-
 interface PositionTextProps {
   carriage: number | undefined
-  messages: Record<CarriagePositionAdvice['position'], string>
-  position: CarriagePositionAdvice['position']
+  messages: { carriage: string; noCarriage: string }
 }
 
 /** One position wording, so the render below stays linear. */
-function PositionText({
-  carriage,
-  messages,
-  position
-}: PositionTextProps): JSX.Element {
-  return <FormattedMessage id={messages[position]} values={{ carriage }} />
+function PositionText({ carriage, messages }: PositionTextProps): JSX.Element {
+  // No carriage to name (neither the referential nor the fleet table
+  // documents this line's train length): the wording omits "(voiture …)"
+  // rather than showing an empty one (rider report 2026-12-05).
+  return (
+    <FormattedMessage
+      id={carriage ? messages.carriage : messages.noCarriage}
+      values={{ carriage }}
+    />
+  )
 }
 
 const TRANSIT_MODES = new Set(['BUS', 'FERRY', 'RAIL', 'SUBWAY', 'TRAM'])
@@ -156,8 +146,7 @@ export default function LegCarriageDetails({ leg }: Props): JSX.Element | null {
           />{' '}
           <PositionText
             carriage={advice.carriageNumber || undefined}
-            messages={BOARD_POSITION_MESSAGES}
-            position={advice.position}
+            messages={CARRIAGE_MESSAGE_IDS[advice.position].board}
           />
           {advice.estimated && (
             <>
@@ -176,8 +165,7 @@ export default function LegCarriageDetails({ leg }: Props): JSX.Element | null {
           />{' '}
           <PositionText
             carriage={advice.carriageNumber || undefined}
-            messages={ALIGHT_POSITION_MESSAGES}
-            position={advice.position}
+            messages={CARRIAGE_MESSAGE_IDS[advice.position].alight}
           />
           {advice.estimated && (
             <>

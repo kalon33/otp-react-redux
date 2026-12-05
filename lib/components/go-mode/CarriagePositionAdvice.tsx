@@ -2,7 +2,10 @@ import { FormattedMessage, useIntl } from 'react-intl'
 import React, { useEffect, useState } from 'react'
 import styled from 'styled-components'
 
-import { carriageExitLine } from '../narrative/carriage-advices'
+import {
+  CARRIAGE_MESSAGE_IDS,
+  carriageExitLine
+} from '../narrative/carriage-advices'
 import {
   CarriagePositionAdvice,
   getPositionnementAdvice
@@ -210,41 +213,16 @@ const GoModeCarriagePositionAdvice = ({
   const carriage =
     rawCarriage && liveCount ? Math.min(rawCarriage, liveCount) : rawCarriage
 
+  // The position wording: with a named carriage, or without one (lines
+  // whose train length is unknown — neither the referential nor the fleet
+  // table documents it — omit "(voiture …)" rather than showing an empty
+  // one, rider report 2026-12-05).
+  const ids = CARRIAGE_MESSAGE_IDS[position][kind]
+  const messageId = carriage ? ids.carriage : ids.noCarriage
+
   return (
     <AdviceLine data-testid={`carriage-position-${kind}`}>
-      {kind === 'alight' ? (
-        position === 'Avant' ? (
-          <FormattedMessage
-            id="components.GoMode.alightPosition.front"
-            values={{ carriage }}
-          />
-        ) : position === 'Milieu' ? (
-          <FormattedMessage
-            id="components.GoMode.alightPosition.middle"
-            values={{ carriage }}
-          />
-        ) : (
-          <FormattedMessage
-            id="components.GoMode.alightPosition.back"
-            values={{ carriage }}
-          />
-        )
-      ) : position === 'Avant' ? (
-        <FormattedMessage
-          id="components.CarriagePositionAdvice.front"
-          values={{ carriage }}
-        />
-      ) : position === 'Milieu' ? (
-        <FormattedMessage
-          id="components.CarriagePositionAdvice.middle"
-          values={{ carriage }}
-        />
-      ) : (
-        <FormattedMessage
-          id="components.CarriagePositionAdvice.back"
-          values={{ carriage }}
-        />
-      )}
+      <FormattedMessage id={messageId} values={{ carriage }} />
       {advice.estimated && (
         <>
           {' '}

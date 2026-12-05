@@ -1,5 +1,5 @@
+import { defineMessages, useIntl } from 'react-intl'
 import { Itinerary, Leg } from '@opentripplanner/types'
-import { useIntl } from 'react-intl'
 import React, { useEffect, useState } from 'react'
 
 import {
@@ -131,6 +131,82 @@ export function useLegCarriageAdvices(
   return advices
 }
 
+// The twelve position wordings, declared through defineMessages so the
+// formatjs extraction (the i18n checker) sees every id - they are selected
+// at runtime by position and by whether a carriage can be named.
+const POSITION_MESSAGES = defineMessages({
+  alightBack: { id: 'components.GoMode.alightPosition.back' },
+  alightBackNoCarriage: {
+    id: 'components.GoMode.alightPosition.backNoCarriage'
+  },
+  alightFront: { id: 'components.GoMode.alightPosition.front' },
+  alightFrontNoCarriage: {
+    id: 'components.GoMode.alightPosition.frontNoCarriage'
+  },
+  alightMiddle: { id: 'components.GoMode.alightPosition.middle' },
+  alightMiddleNoCarriage: {
+    id: 'components.GoMode.alightPosition.middleNoCarriage'
+  },
+  boardBack: { id: 'components.CarriagePositionAdvice.back' },
+  boardBackNoCarriage: {
+    id: 'components.CarriagePositionAdvice.backNoCarriage'
+  },
+  boardFront: { id: 'components.CarriagePositionAdvice.front' },
+  boardFrontNoCarriage: {
+    id: 'components.CarriagePositionAdvice.frontNoCarriage'
+  },
+  boardMiddle: { id: 'components.CarriagePositionAdvice.middle' },
+  boardMiddleNoCarriage: {
+    id: 'components.CarriagePositionAdvice.middleNoCarriage'
+  }
+})
+
+/**
+ * The position wordings, keyed by the referential's value: with a named
+ * carriage, and without one (lines whose train length is unknown - a line
+ * neither the referential nor the fleet table documents - omit
+ * "(voiture ...)" rather than showing an empty one, rider report
+ * 2026-12-05).
+ */
+export const CARRIAGE_MESSAGE_IDS: Record<
+  CarriagePositionAdvice['position'],
+  {
+    alight: { carriage: string; noCarriage: string }
+    board: { carriage: string; noCarriage: string }
+  }
+> = {
+  Arrière: {
+    alight: {
+      carriage: POSITION_MESSAGES.alightBack.id,
+      noCarriage: POSITION_MESSAGES.alightBackNoCarriage.id
+    },
+    board: {
+      carriage: POSITION_MESSAGES.boardBack.id,
+      noCarriage: POSITION_MESSAGES.boardBackNoCarriage.id
+    }
+  },
+  Avant: {
+    alight: {
+      carriage: POSITION_MESSAGES.alightFront.id,
+      noCarriage: POSITION_MESSAGES.alightFrontNoCarriage.id
+    },
+    board: {
+      carriage: POSITION_MESSAGES.boardFront.id,
+      noCarriage: POSITION_MESSAGES.boardFrontNoCarriage.id
+    }
+  },
+  Milieu: {
+    alight: {
+      carriage: POSITION_MESSAGES.alightMiddle.id,
+      noCarriage: POSITION_MESSAGES.alightMiddleNoCarriage.id
+    },
+    board: {
+      carriage: POSITION_MESSAGES.boardMiddle.id,
+      noCarriage: POSITION_MESSAGES.boardMiddleNoCarriage.id
+    }
+  }
+}
+
 /**
  * The exit the rider should take at the alight station, as localized text:
  * the acces referential's official exit number and street ("Sortie 3 —
@@ -163,15 +239,11 @@ export function carriageAdviceMessageId(
   kind: 'alight' | 'board'
 ): string | null {
   if (!advice) return null
-  const position =
-    advice.position === 'Avant'
-      ? 'front'
-      : advice.position === 'Milieu'
-      ? 'middle'
-      : 'back'
-  return kind === 'alight'
-    ? `components.GoMode.alightPosition.${position}`
-    : `components.CarriagePositionAdvice.${position}`
+  const ids = CARRIAGE_MESSAGE_IDS[advice.position][kind]
+  // No carriage to name (neither the referential nor the fleet table
+  // documents this line's train length): the wording omits "(voiture …)"
+  // rather than showing an empty one (rider report 2026-12-05).
+  return advice.carriageNumber ? ids.carriage : ids.noCarriage
 }
 
 /**

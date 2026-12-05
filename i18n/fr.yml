@@ -462,8 +462,11 @@ components:
     liveTrain: "Votre rame : {count, plural, one {# voiture} other {# voitures}}"
     alightPosition:
       back: "Descendez par les voitures à l'arrière de la rame (voiture {carriage})"
+      backNoCarriage: "Descendez par les voitures à l'arrière de la rame"
       front: "Descendez par les voitures à l'avant de la rame (voiture {carriage})"
+      frontNoCarriage: "Descendez par les voitures à l'avant de la rame"
       middle: Descendez par les voitures au milieu de la rame (voiture {carriage})
+      middleNoCarriage: Descendez par les voitures au milieu de la rame
     arrivedDone: "Terminé"
     checkinAutoLabel: "Enregistrement automatique pour ce trajet"
     checkinBusy: "Enregistrement…"
@@ -1175,8 +1178,11 @@ components:
     exitName: "Sortie {name}"
     summaryTitle: "Positionnement dans la rame"
     back: Placez-vous à l'arrière de la rame (voiture {carriage})
+    backNoCarriage: Placez-vous à l'arrière de la rame
     front: Placez-vous à l'avant de la rame (voiture {carriage})
+    frontNoCarriage: Placez-vous à l'avant de la rame
     middle: Placez-vous au milieu de la rame (voiture {carriage})
+    middleNoCarriage: Placez-vous au milieu de la rame
   StopScheduleTable:
     block: Bloc
     departure: "D\xE9part"

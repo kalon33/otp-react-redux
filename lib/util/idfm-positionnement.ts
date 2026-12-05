@@ -899,16 +899,23 @@ async function resolveAdviceLocally({
       if (directionCandidates.size === 1)
         return directionCandidates.values().next().value
     }
-    const byExits = exitsAdvice(referential, line, station, destinationPoint)
+    // exitsAdvice is async (it resolves each exit's access point): without
+    // the await the returned promise is always truthy and the estimation
+    // below was silently skipped for every undocumented station (rider
+    // report 2026-12-05: RER C last leg, no advice at all).
+    const byExits = await exitsAdvice(
+      referential,
+      line,
+      station,
+      destinationPoint
+    )
     if (byExits) return byExits
     // No official row for this station: derive an estimation from the
     // stops referential's geometry (the last-transit-leg case is the most
     // common — the rider exits the station toward their destination).
     return estimateAdvice({
       alightStopId: platformId,
-      carriageCount: referential.carriageCountByLine.get(
-        normalizeStationName(line || '')
-      ),
+      carriageCount: lineCarriageCount(referential, line),
       destinationPoint: destinationPoint ?? null,
       previousPoint: previousPoint ?? null
     })
@@ -945,9 +952,7 @@ async function resolveAdviceLocally({
     if (byExits) return byExits
     return estimateAdvice({
       alightStopId: platformId,
-      carriageCount: referential.carriageCountByLine.get(
-        normalizeStationName(line || '')
-      ),
+      carriageCount: lineCarriageCount(referential, line),
       destinationPoint: destinationPoint ?? null,
       previousPoint: previousPoint ?? null
     })
@@ -979,9 +984,7 @@ async function resolveAdviceLocally({
   if (byExits) return byExits
   return estimateAdvice({
     alightStopId: platformId,
-    carriageCount: referential.carriageCountByLine.get(
-      normalizeStationName(line || '')
-    ),
+    carriageCount: lineCarriageCount(referential, line),
     destinationPoint: destinationPoint ?? null,
     previousPoint: previousPoint ?? null
   })
@@ -1015,6 +1018,18 @@ export function configureCarriageAdviceEndpoint(apiBaseUrl?: string | null) {
  * neither — its referentials were not loaded, or the station is unknown.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
+/**
+ * The carriage a position names, as the third of the train it points at:
+ * how the server fallback names a carriage when it carries the train length
+ * but not the live carriage the caller did not pass.
+ */
+function estimatedCarriage(position: string, count: number): number {
+  const quarter = Math.max(1, Math.round(count / 4))
+  if (position === 'Avant') return Math.max(1, quarter)
+  if (position === 'Arrière') return Math.max(1, count - quarter + 1)
+  return Math.round((count + 1) / 2)
+}
+
 function mapServerAdvice(body: any): CarriagePositionAdvice | null {
   const positions: CarriagePosition[] = ['Avant', 'Milieu', 'Arrière']
   const advice = body?.advice
@@ -1031,9 +1046,14 @@ function mapServerAdvice(body: any): CarriagePositionAdvice | null {
     // The exit the estimation aims at, when the server picked one: its
     // official number (exit_number) and street (exit_name).
     const exitName = derived.exit_name ? String(derived.exit_name) : undefined
+    const carriageCount = Number(body?.carriage_count) || 0
     return {
-      carriageCount: Number(body?.carriage_count) || 0,
-      carriageNumber: Number(derived.carriage) || 0,
+      carriageCount,
+      carriageNumber:
+        Number(derived.carriage) ||
+        (carriageCount >= 2
+          ? estimatedCarriage(derived.position, carriageCount)
+          : 0),
       estimated: true,
       position: derived.position,
       targetName: exitName,
@@ -1153,6 +1173,51 @@ export async function getPositionnementAdvice(args: {
     previousPoint: args.previousPoint,
     station: args.station
   })
+}
+
+/**
+ * The typical trainset length (carriages) per line, from the networks'
+ * public rolling-stock referentials — the same table live_transit_world's
+ * vehicle_size uses. The positionnement-dans-la-rame dataset documents
+ * only the RATP lines, so the SNCF-run branches' (RER C/D/E north,
+ * Transilien) and the tram-trains' estimations would carry no carriage
+ * at all without this (rider report 2026-12-05: "(voiture )" empty).
+ * One trainset: the numbering stays valid even on a shorter train.
+ */
+const FLEET_CARRIAGES: Record<string, number> = {
+  A: 5,
+  B: 4,
+  C: 4,
+  D: 4,
+  E: 5,
+  H: 4,
+  J: 4,
+  K: 4,
+  L: 4,
+  N: 4,
+  P: 4,
+  R: 4,
+  T11: 4,
+  T12: 4,
+  T13: 4,
+  T14: 4,
+  T4: 4,
+  U: 4
+}
+
+/**
+ * The line's train length: the referential's documented count, else the
+ * fleet table's typical trainset (see FLEET_CARRIAGES).
+ */
+function lineCarriageCount(
+  referential: ReferentialIndex,
+  line?: string
+): number | undefined {
+  const normalized = normalizeStationName(line || '')
+  const documented = referential.carriageCountByLine.get(normalized)
+  if (typeof documented === 'number' && documented >= 2) return documented
+  const fleet = FLEET_CARRIAGES[normalized]
+  return typeof fleet === 'number' && fleet >= 2 ? fleet : undefined
 }
 
 /** How far along the platform (meters) an exit may sit and still be "middle". */

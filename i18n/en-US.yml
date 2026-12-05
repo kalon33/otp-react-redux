@@ -447,8 +447,11 @@ components:
     liveTrain: "Your train: {count, plural, one {# carriage} other {# carriages}}"
     alightPosition:
       back: Get off through the carriages at the back of the train (car {carriage})
+      backNoCarriage: Get off through the carriages at the back of the train
       front: Get off through the carriages at the front of the train (car {carriage})
+      frontNoCarriage: Get off through the carriages at the front of the train
       middle: Get off through the carriages in the middle of the train (car {carriage})
+      middleNoCarriage: Get off through the carriages in the middle of the train
     accessible: Accessible
     arrivedDone: Done
     checkinAutoLabel: Automatic check-in for this trip
@@ -1145,8 +1148,11 @@ components:
     exitName: "Exit {name}"
     summaryTitle: "Where to stand in the train"
     back: Board at the back of the train (car {carriage})
+    backNoCarriage: Board at the back of the train
     front: Board at the front of the train (car {carriage})
+    frontNoCarriage: Board at the front of the train
     middle: Board in the middle of the train (car {carriage})
+    middleNoCarriage: Board in the middle of the train
   StopScheduleTable:
     block: Block
     departure: Departure

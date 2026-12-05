@@ -1040,3 +1040,79 @@ describe('the live_transit_world server fallback (carriageAdvice.apiBaseUrl)', (
     }
   })
 })
+
+describe('the last-transit-leg estimation (no destination)', () => {
+  // Rider report 2026-12-05: the RER C leg (SNCF-run, no carriage in the
+  // RATP dataset) showed nothing. Two causes, both fixed: exitsAdvice was
+  // not awaited (its promise is always truthy, so the estimation below it
+  // was silently skipped), and the line's train length fell back to the
+  // fleet referential (4 cars, Z 2N) to name the carriage.
+  it('estimates with the fleet carriage count when nothing is documented', async () => {
+    const util = freshUtil()
+    // @ts-expect-error partial fetch mock
+    global.fetch = jest.fn((url: string) => {
+      if (String(url).includes('positionnement-dans-la-rame')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          text: () =>
+            Promise.resolve(
+              'from_type;from_id;from_name;line_id;line_name;to_type;to_id;to_name;position_average;position;position_max\n'
+            )
+        })
+      }
+      if (String(url).includes('/datasets/arrets/records')) {
+        return Promise.resolve({
+          json: () =>
+            Promise.resolve({
+              results: [
+                { arrgeopoint: { lat: 48.8, lon: 2.31 }, arrid: '473919' },
+                { arrgeopoint: { lat: 48.8, lon: 2.32 }, arrid: '473920' }
+              ]
+            }),
+          ok: true,
+          status: 200
+        })
+      }
+      if (String(url).includes('/datasets/relations-acces/records')) {
+        return Promise.resolve({
+          json: () => Promise.resolve({ results: [{ accid: '50148700' }] }),
+          ok: true,
+          status: 200
+        })
+      }
+      if (String(url).includes('/datasets/acces/records')) {
+        return Promise.resolve({
+          json: () =>
+            Promise.resolve({
+              results: [
+                {
+                  accgeopoint: { lat: 48.803, lon: 2.315 },
+                  accisexit: 'true',
+                  accname: 'av. du Trône',
+                  accshortname: 1
+                }
+              ]
+            }),
+          ok: true,
+          status: 200
+        })
+      }
+      return Promise.reject(new Error('unexpected ' + String(url)))
+    })
+
+    const advice = await util.getPositionnementAdvice({
+      destinationPoint: { lat: 48.8025, lon: 2.315 },
+      line: 'C',
+      platformId: '1:IDFM:monomodalStopPlace:473875',
+      previousPoint: { lat: 48.79, lon: 2.315 },
+      station: 'Bibliothèque François Mitterrand'
+    })
+    expect(advice).toMatchObject({
+      carriageCount: 4,
+      carriageNumber: 1,
+      estimated: true,
+      position: 'Avant'
+    })
+  })
+})
