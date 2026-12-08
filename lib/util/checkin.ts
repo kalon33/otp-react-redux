@@ -110,6 +110,41 @@ function travelynxTrainRef(leg: LegForCheckin): { no?: string; type: string } {
   }
 }
 
+/**
+ * Normalized form of a station name for matching: lowercase, accent-free
+ * (NFD), parenthetical qualifiers dropped ("Longjumeau (RER)"), punctuation
+ * turned to spaces, whitespace collapsed. The services' MOTIS data names
+ * Île-de-France stations its own way ("Épinay-sur-Orge (RER)" vs the GTFS
+ * "Épinay-sur-Orge"), so a strict equality rejects valid stopovers.
+ */
+export function normalizeStationName(name: string): string {
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\([^)]*\)/g, ' ')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+}
+
+/**
+ * Whether two station names designate the same stop: equal after
+ * normalization, or one contains the other ("Paris Bibliothèque François
+ * Mitterrand" contains "Bibliothèque François Mitterrand").
+ */
+export function stationNamesMatch(legName: string, stopoverName: string) {
+  const a = normalizeStationName(legName)
+  const b = normalizeStationName(stopoverName)
+  if (!a || !b) return false
+  if (a === b) return true
+  // Containment covers city prefixes ("Paris Bibliothèque François
+  // Mitterrand") but must not equate two different stations whose names
+  // share a prefix ("Bibliothèque" vs "Bibliothèque Municipale"): the
+  // shorter name must cover most of the longer one.
+  const [short, long] = a.length < b.length ? [a, b] : [b, a]
+  return long.includes(short) && short.length >= long.length * 0.75
+}
+
 /** The line name a checkin service expects, e.g. "S 6" or "ICE 471". */
 function lineName(leg: LegForCheckin): string {
   const short = leg.routeShortName || (leg.route as any)?.shortName
@@ -238,6 +273,18 @@ export async function resolveTrawellingTrip(
     }
   }
 
+  // The destination's station id: matched by id first when the autocomplete
+  // resolves it, so a differently worded stopover name cannot break the
+  // checkin (rider report 2026-12-08: "Longjumeau → Épinay-sur-Orge is not
+  // part of the T12 journey found" for stopovers the services name their
+  // own way).
+  let toStationId: number | null = null
+  try {
+    toStationId = await trawellingStationId(base, settings.token, toName)
+  } catch {
+    // The name-based match below still has a chance.
+  }
+
   // 2. The departures board of that station, around the leg's departure.
   const departuresUrl =
     `${base}/v1/station/${fromStationId}/departures` +
@@ -286,10 +333,14 @@ export async function resolveTrawellingTrip(
   const stopovers: any[] = tripData?.stopovers ?? []
   const startIndex = stopovers.findIndex(
     (s: any) =>
-      s?.station?.id === fromStationId || s?.station?.name === fromName
+      s?.station?.id === fromStationId ||
+      (s?.station?.name != null && stationNamesMatch(fromName, s.station.name))
   )
   const destIndex = stopovers.findIndex(
-    (s: any, i: number) => i > startIndex && s?.station?.name === toName
+    (s: any, i: number) =>
+      i > startIndex &&
+      ((toStationId != null && s?.station?.id === toStationId) ||
+        (s?.station?.name != null && stationNamesMatch(toName, s.station.name)))
   )
   if (startIndex < 0 || destIndex < 0) {
     return {
@@ -396,7 +447,9 @@ export async function resolveMotisStopId(
   const stops: any[] = leg
     ? [leg.from, ...(leg.intermediateStops ?? []), leg.to]
     : []
-  const stop = stops.find((s: any) => s?.name === stopName)
+  const stop = stops.find(
+    (s: any) => s?.name != null && stationNamesMatch(stopName, s.name)
+  )
   return stop?.stopId ?? null
 }
 

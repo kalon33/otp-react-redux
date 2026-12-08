@@ -1,6 +1,9 @@
 import {
   checkinLeg,
   deleteTrawellingStatus,
+  normalizeStationName,
+  resolveMotisStopId,
+  stationNamesMatch,
   travelynxCheckin,
   travelynxUndo,
   trawellingCheckin,
@@ -47,7 +50,10 @@ describe('util > checkin > Träwelling flow', () => {
     global.fetch = jest.fn((url: string, init?: RequestInit) => {
       calls.push({ init, url })
       if (url.includes('/v1/trains/station/autocomplete/')) {
-        return Promise.resolve(json({ data: [{ id: 42, name: 'Essen Hbf' }] }))
+        const station = url.includes('Bochum')
+          ? { id: 43, name: 'Bochum Hbf' }
+          : { id: 42, name: 'Essen Hbf' }
+        return Promise.resolve(json({ data: [station] }))
       }
       if (url.includes('/v1/station/42/departures')) {
         return Promise.resolve(
@@ -109,9 +115,13 @@ describe('util > checkin > Träwelling flow', () => {
     expect(calls[0].url).toContain(
       '/v1/trains/station/autocomplete/Essen%20Hbf'
     )
-    expect(calls[1].url).toContain('/v1/station/42/departures?when=')
-    expect(calls[2].url).toContain('/v1/trains/trip?')
-    expect(calls[3].url).toContain('/v1/trains/checkin')
+    // The destination's station is resolved too, for an id-based match.
+    expect(calls[1].url).toContain(
+      '/v1/trains/station/autocomplete/Bochum%20Hbf'
+    )
+    expect(calls[2].url).toContain('/v1/station/42/departures?when=')
+    expect(calls[3].url).toContain('/v1/trains/trip?')
+    expect(calls[4].url).toContain('/v1/trains/checkin')
     expect(tripUrls[0]).toContain('hafasTripId=1%7C200513%7C0%7C81%7C6012023')
     expect(tripUrls[0]).toContain('lineName=RE%201')
   })
@@ -121,7 +131,7 @@ describe('util > checkin > Träwelling flow', () => {
       { ...TRAWELLING, baseUrl: 'https://traewelling.de/api' } as any,
       leg as any
     )
-    const body = JSON.parse(String(calls[3].init?.body))
+    const body = JSON.parse(String(calls[4].init?.body))
     expect(body).toEqual({
       arrival: '2024-12-12T09:20:00+00:00',
       departure: '2024-12-12T09:05:00+00:00',
@@ -582,5 +592,126 @@ describe('util > checkin > undo', () => {
     expect(urls.some((u) => u.includes('travelynx.de/api/v1/travel'))).toBe(
       true
     )
+  })
+})
+
+describe('util > checkin > station name matching', () => {
+  it('normalizes accents, case, punctuation and parentheticals', () => {
+    expect(normalizeStationName('Épinay-sur-Orge')).toBe('epinay sur orge')
+    expect(normalizeStationName('Longjumeau (RER)')).toBe('longjumeau')
+    expect(normalizeStationName('Paris Bibliothèque François Mitterrand')).toBe(
+      'paris bibliotheque francois mitterrand'
+    )
+  })
+
+  it('matches the services own wordings of the same station', () => {
+    // Rider report 2026-12-08: "Longjumeau → Épinay-sur-Orge is not part of
+    // the T12 journey found" although the trip serves both.
+    expect(stationNamesMatch('Longjumeau', 'Longjumeau (RER)')).toBe(true)
+    expect(stationNamesMatch('Épinay-sur-Orge', 'Épinay sur Orge (RER)')).toBe(
+      true
+    )
+    expect(
+      stationNamesMatch(
+        'Bibliothèque François Mitterrand',
+        'Paris Bibliothèque François Mitterrand'
+      )
+    ).toBe(true)
+    expect(stationNamesMatch('Longjumeau', 'Épinay-sur-Orge')).toBe(false)
+    // Containment must not equate two different stations sharing a prefix.
+    expect(stationNamesMatch('Bibliothèque', 'Bibliothèque Municipale')).toBe(
+      false
+    )
+  })
+
+  it('checks in when the services name the stopovers differently', async () => {
+    const bodies: any[] = []
+    global.fetch = jest.fn((url: string, init?: RequestInit) => {
+      if (String(url).includes('autocomplete')) {
+        const station = String(url).includes('Pinay')
+          ? { id: 9, name: 'Épinay sur Orge (RER)' }
+          : { id: 8, name: 'Longjumeau (RER)' }
+        return Promise.resolve(json({ data: [station] }))
+      }
+      if (String(url).includes('/v1/station/')) {
+        return Promise.resolve(
+          json({
+            data: [
+              {
+                line: { name: 'T12' },
+                plannedWhen: new Date(1734000000000).toISOString(),
+                tripId: 't12-motis'
+              }
+            ]
+          })
+        )
+      }
+      if (String(url).includes('/v1/trains/trip')) {
+        return Promise.resolve(
+          json({
+            data: {
+              lineName: 'T12',
+              stopovers: [
+                {
+                  arrivalPlanned: '2024-12-12T09:00:00+00:00',
+                  departurePlanned: '2024-12-12T09:05:00+00:00',
+                  station: { id: 7, name: 'Massy - Palaiseau' }
+                },
+                {
+                  arrivalPlanned: '2024-12-12T09:10:00+00:00',
+                  departurePlanned: '2024-12-12T09:12:00+00:00',
+                  station: { id: 8, name: 'Longjumeau (RER)' }
+                },
+                {
+                  arrivalPlanned: '2024-12-12T09:20:00+00:00',
+                  departurePlanned: '2024-12-12T09:22:00+00:00',
+                  station: { id: 9, name: 'Épinay sur Orge (RER)' }
+                }
+              ],
+              tripId: 't12-internal'
+            }
+          })
+        )
+      }
+      bodies.push(JSON.parse(String(init?.body)))
+      return Promise.resolve(json({ data: { status: { id: 7 } } }))
+    })
+    const result = await trawellingCheckin(
+      TRAWELLING as any,
+      {
+        from: { name: 'Longjumeau' },
+        mode: 'TRAM',
+        routeShortName: 'T12',
+        startTime: 1734000000000,
+        to: { name: 'Épinay-sur-Orge' }
+      } as any
+    )
+    expect(result.ok).toBe(true)
+    expect(bodies[0]).toMatchObject({
+      destination: 9,
+      start: 8,
+      tripId: 't12-internal'
+    })
+  })
+
+  it('resolves the MOTIS stop id for a differently worded stop', async () => {
+    global.fetch = jest.fn((url: string) => {
+      if (String(url).includes('api/v6/trip')) {
+        return Promise.resolve(
+          json({
+            legs: [
+              {
+                from: { name: 'Longjumeau (RER)', stopId: 'fr-t12-longjumeau' },
+                intermediateStops: [],
+                to: { name: 'Épinay sur Orge (RER)', stopId: 'fr-t12-epinay' }
+              }
+            ]
+          })
+        )
+      }
+      throw new Error('unexpected call')
+    })
+    const stopId = await resolveMotisStopId('t12-journey', 'Longjumeau')
+    expect(stopId).toBe('fr-t12-longjumeau')
   })
 })
