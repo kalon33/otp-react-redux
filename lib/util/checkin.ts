@@ -212,14 +212,30 @@ async function trawellingStationId(
   token: string,
   name: string
 ): Promise<number | null> {
+  const ids = await trawellingStationIds(base, token, name)
+  return ids.length > 0 ? ids[0].id : null
+}
+
+/**
+ * ALL of a name's station candidates: generic names match several stations
+ * (Paris alone carries a dozen "Bel-Air" stops), and only the right one's
+ * departures board shows the leg's line.
+ */
+async function trawellingStationIds(
+  base: string,
+  token: string,
+  name: string
+): Promise<any[]> {
   const query = encodeURIComponent(name).replace(/%2F/gi, '%20')
   const response = await readJson(
     `${base}/v1/trains/station/autocomplete/${query}`,
     { headers: bearer(token) }
   )
-  if (!response.ok) return null
-  const id = response.json?.data?.[0]?.id
-  return typeof id === 'number' ? id : null
+  if (!response.ok) return []
+  const data = response.json?.data ?? []
+  return Array.isArray(data)
+    ? data.filter((s: any) => typeof s?.id === 'number')
+    : []
 }
 
 /** The Träwelling trip a leg resolved to, for the checkin POST. */
@@ -260,13 +276,13 @@ export async function resolveTrawellingTrip(
   }
 
   // 1. The boarding stop's station id.
-  let fromStationId: number | null = null
+  let fromStations: any[] = []
   try {
-    fromStationId = await trawellingStationId(base, settings.token, fromName)
+    fromStations = await trawellingStationIds(base, settings.token, fromName)
   } catch {
     // The lookup below reports the failure.
   }
-  if (fromStationId == null) {
+  if (fromStations.length === 0) {
     return {
       error: `Träwelling does not know a station "${fromName}".`,
       ok: false
@@ -285,21 +301,12 @@ export async function resolveTrawellingTrip(
     // The name-based match below still has a chance.
   }
 
-  // 2. The departures board of that station, around the leg's departure.
-  const departuresUrl =
-    `${base}/v1/station/${fromStationId}/departures` +
-    `?when=${encodeURIComponent(new Date(start).toISOString())}`
-  const departures = await readJson(departuresUrl, {
-    headers: bearer(settings.token)
-  })
-  if (!departures.ok) {
-    return {
-      error: trawellingError(departures.json, departures.status),
-      ok: false
-    }
-  }
-  const candidates: any[] = departures.json?.data ?? []
-  const departure = candidates.find((d: any) => {
+  // 2. The departures board of each candidate station, around the leg's
+  // departure: the first candidate is not always the right one of a
+  // generic name (rider report 2026-12-08: the leg boarded the métro 6
+  // at "Bel-Air" but the first autocomplete candidate was another
+  // Bel-Air, whose board shows no "6" departure).
+  const matchDeparture = (d: any) => {
     if (!d?.tripId || d?.cancelled) return false
     if (line && String(d?.line?.name ?? d?.line?.id ?? '') !== line) {
       return false
@@ -307,12 +314,33 @@ export async function resolveTrawellingTrip(
     const when = Date.parse(d.when ?? d.plannedWhen ?? '')
     if (Number.isNaN(when)) return false
     return Math.abs(when - start) <= DEPARTURE_MATCH_TOLERANCE_MS
-  })
+  }
+  let fromStationId: number | null = null
+  let departure: any = null
+  let boardError: string | null = null
+  for (const station of fromStations.slice(0, 6)) {
+    const departuresUrl =
+      `${base}/v1/station/${station.id}/departures` +
+      `?when=${encodeURIComponent(new Date(start).toISOString())}`
+    const departures = await readJson(departuresUrl, {
+      headers: bearer(settings.token)
+    })
+    if (!departures.ok) {
+      boardError ??= trawellingError(departures.json, departures.status)
+      continue
+    }
+    const found = (departures.json?.data ?? []).find(matchDeparture)
+    if (found) {
+      fromStationId = station.id
+      departure = found
+      break
+    }
+  }
   if (!departure) {
     return {
-      error: `No ${
-        line || 'transit'
-      } departure from ${fromName} matches this leg.`,
+      error:
+        boardError ??
+        `No ${line || 'transit'} departure from ${fromName} matches this leg.`,
       ok: false
     }
   }

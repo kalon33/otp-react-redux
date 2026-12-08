@@ -715,3 +715,86 @@ describe('util > checkin > station name matching', () => {
     expect(stopId).toBe('fr-t12-longjumeau')
   })
 })
+
+describe('util > checkin > ambiguous station names', () => {
+  it('tries every autocomplete candidate when the first board misses the line', async () => {
+    // Rider report 2026-12-08: the leg boards the métro 6 at "Bel-Air",
+    // but the first autocomplete candidate is another Bel-Air whose
+    // departures board shows no "6".
+    const boards: string[] = []
+    const bodies: any[] = []
+    global.fetch = jest.fn((url: string, init?: RequestInit) => {
+      if (String(url).includes('/v1/trains/station/autocomplete/')) {
+        return Promise.resolve(
+          json({
+            data: [
+              { id: 501, name: 'Bel-Air (Rennes)' },
+              { id: 502, name: 'Bel-Air (Paris)' }
+            ]
+          })
+        )
+      }
+      if (String(url).includes('/v1/station/')) {
+        boards.push(String(url))
+        // The wrong Bel-Air only shows a bus line; the Paris one the métro.
+        const data = String(url).includes('/v1/station/501/departures')
+          ? [
+              {
+                line: { name: '57' },
+                plannedWhen: new Date(1734000000000).toISOString(),
+                tripId: 'bus-57'
+              }
+            ]
+          : [
+              {
+                line: { name: '6' },
+                plannedWhen: new Date(1734000000000).toISOString(),
+                tripId: 'metro-6'
+              }
+            ]
+        return Promise.resolve(json({ data }))
+      }
+      if (String(url).includes('/v1/trains/trip')) {
+        return Promise.resolve(
+          json({
+            data: {
+              lineName: '6',
+              stopovers: [
+                {
+                  arrivalPlanned: '2024-12-12T09:00:00+00:00',
+                  departurePlanned: '2024-12-12T09:05:00+00:00',
+                  station: { id: 502, name: 'Bel-Air (Paris)' }
+                },
+                {
+                  arrivalPlanned: '2024-12-12T09:20:00+00:00',
+                  departurePlanned: '2024-12-12T09:22:00+00:00',
+                  station: { id: 503, name: 'Charles de Gaulle - Étoile' }
+                }
+              ],
+              tripId: 'metro-6-internal'
+            }
+          })
+        )
+      }
+      bodies.push(JSON.parse(String(init?.body)))
+      return Promise.resolve(json({ data: { status: { id: 7 } } }))
+    })
+    const result = await trawellingCheckin(
+      TRAWELLING as any,
+      {
+        from: { name: 'Bel-Air' },
+        mode: 'SUBWAY',
+        routeShortName: '6',
+        startTime: 1734000000000,
+        to: { name: 'Charles de Gaulle - Étoile' }
+      } as any
+    )
+    expect(boards).toHaveLength(2)
+    expect(result.ok).toBe(true)
+    expect(bodies[0]).toMatchObject({
+      destination: 503,
+      start: 502,
+      tripId: 'metro-6-internal'
+    })
+  })
+})
