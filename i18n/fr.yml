@@ -458,6 +458,10 @@ components:
     thumbnailAlt: L'image que vous avez jointe
   FormNavigationButtons:
     ariaLabel: Navigation du formulaire
+  InterruptedServiceBanner:
+    text: Le trafic est interrompu entre {from} et {to}. Cette liaison ne peut pas
+      circuler actuellement — prévoyez un autre itinéraire.
+    title: Trafic interrompu
   GoMode:
     liveTrain: "Votre rame : {count, plural, one {# voiture} other {# voitures}}"
     alightPosition:

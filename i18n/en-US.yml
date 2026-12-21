@@ -443,6 +443,10 @@ components:
     thumbnailAlt: The picture you attached
   FormNavigationButtons:
     ariaLabel: Form navigation
+  InterruptedServiceBanner:
+    text: Traffic is interrupted between {from} and {to}. This connection cannot run
+      right now — plan on another route.
+    title: Service interrupted
   GoMode:
     liveTrain: "Your train: {count, plural, one {# carriage} other {# carriages}}"
     alightPosition:
