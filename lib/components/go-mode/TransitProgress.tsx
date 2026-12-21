@@ -103,6 +103,14 @@ function leastBusyCarriage(
   )
 }
 
+/**
+ * The GTFS platform code (track/voie) of a leg stop, when the feed carries
+ * one — the Stop type does not declare it yet, the plan query does request
+ * it (rider report 2026-12-21: state the departure and arrival tracks).
+ */
+const stopPlatformCode = (stop?: unknown): string | undefined =>
+  (stop as { platformCode?: string } | null | undefined)?.platformCode
+
 interface Props {
   advanceToLeg: (legIndex: number) => void
   /**
@@ -440,6 +448,18 @@ const TransitProgress = ({
                 )}
           </RouteDirection>
         )}
+        {/* Standing at the stop: the GTFS platform code of the boarding
+            stop (track/voie A, B, 1, 2…), when the feed carries one (rider
+            report 2026-12-21). */}
+        {waiting && stopPlatformCode(leg.from?.stop) && (
+          <RouteDirection>
+            <FormattedMessage
+              defaultMessage="Board from track {platform}"
+              id="components.GoMode.boardingPlatform"
+              values={{ platform: stopPlatformCode(leg.from?.stop) }}
+            />
+          </RouteDirection>
+        )}
         {/* Standing on the platform: where to stand in the incoming train
             to reach the exit or connection at the rider's alight stop more
             easily (IDFM positionnement-dans-la-rame referential). The
@@ -616,6 +636,17 @@ const TransitProgress = ({
         {/* Aboard and nearing the alight stop: which carriages lead to the
             exit the rider needs (same referential as the boarding advice
             above; looked up at the alight station for the station exit). */}
+        {/* The GTFS platform code of the arrival stop, when the feed carries
+            one — the rider can walk to the right end of the platform. */}
+        {!waiting && stopPlatformCode(leg.to?.stop) && (
+          <RouteDirection>
+            <FormattedMessage
+              defaultMessage="Arrives at track {platform}"
+              id="components.GoMode.alightPlatform"
+              values={{ platform: stopPlatformCode(leg.to?.stop) }}
+            />
+          </RouteDirection>
+        )}
         {!waiting &&
           (progress.stopsRemaining === undefined ||
             progress.stopsRemaining <= 3) && (

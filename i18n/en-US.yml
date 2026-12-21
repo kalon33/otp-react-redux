@@ -457,6 +457,7 @@ components:
       middle: Get off through the carriages in the middle of the train (car {carriage})
       middleNoCarriage: Get off through the carriages in the middle of the train
     accessible: Accessible
+    alightPlatform: 'Arrives at track {platform}'
     arrivedDone: Done
     checkinAutoLabel: Automatic check-in for this trip
     checkinBusy: Checking In…
@@ -465,6 +466,7 @@ components:
     checkinTitle: Journey check-in
     arrivedTitle: 🎉 You've arrived!
     arrivesIn: arrives in {time}
+    boardingPlatform: 'Board from track {platform}'
     auto:
       chipOff: Auto
       chipOn: Auto · {preset}
@@ -990,6 +992,8 @@ components:
     locationTypePrompt: 'Location type:'
     nameExample: My coffee shop
     namePrompt: 'Place name:'
+  PlacePlatform:
+    track: '· Track {platform}'
   PlaceShortcut:
     enterAlert: |
       Enter origin/destination in the form (or set via map click) and click the resulting marker to set as {placeType} location.

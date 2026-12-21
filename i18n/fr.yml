@@ -471,6 +471,7 @@ components:
       frontNoCarriage: "Descendez par les voitures à l'avant de la rame"
       middle: Descendez par les voitures au milieu de la rame (voiture {carriage})
       middleNoCarriage: Descendez par les voitures au milieu de la rame
+    alightPlatform: "Arrivée voie {platform}"
     arrivedDone: "Terminé"
     checkinAutoLabel: "Enregistrement automatique pour ce trajet"
     checkinBusy: "Enregistrement…"
@@ -479,6 +480,7 @@ components:
     checkinTitle: "Enregistrement de trajet"
     arrivedTitle: "🎉 Vous êtes arrivé !"
     arrivesIn: "arrive dans {time}"
+    boardingPlatform: "Embarquement voie {platform}"
     auto:
       chipOff: "Auto"
       chipOn: "Auto · {preset}"
@@ -1016,6 +1018,8 @@ components:
     locationTypePrompt: 'Type de lieu :'
     nameExample: "Mon caf\xE9 du coin"
     namePrompt: 'Nom du lieu :'
+  PlacePlatform:
+    track: '· Voie {platform}'
   PlaceShortcut:
     enterAlert: >
       Entrez votre point de départ/destination dans le formulaire (ou cliquez
