@@ -17,6 +17,7 @@ import {
   isWaitingForDeparture,
   waitingBusStatus
 } from '../../util/go-mode/waiting-at-stop'
+import { legBlockingDisruption } from '../../util/service-disruptions'
 import { legBoard } from '../../util/go-mode/live-itinerary'
 import {
   tripStopIdsInOrder,
@@ -55,6 +56,7 @@ import {
   VehicleTrackingBadge
 } from './styled'
 import GoModeCarriagePositionAdvice from './CarriagePositionAdvice'
+import InterruptedServiceBanner from '../narrative/interrupted-service-banner'
 import RealtimeTime from './RealtimeTime'
 
 interface Props {
@@ -273,8 +275,19 @@ const TransitProgress = ({
     !(beforeDeparture && !boardTime.isFloor) &&
     emptyPolls >= NO_LIVE_VEHICLE_POLLS
 
+  // The IDFM perturbation alert may name an interrupted stretch this very
+  // leg crosses, without the feeds carrying the course cancellations: the
+  // rider is aboard a leg that cannot run — stated, not discovered at the
+  // platform.
+  const blockingDisruption = legBlockingDisruption(leg)
   return (
     <TransitContainer>
+      {blockingDisruption && (
+        <InterruptedServiceBanner
+          from={blockingDisruption.from}
+          to={blockingDisruption.to}
+        />
+      )}
       <NavCard $stripe={pill.bg}>
         <NavEyebrowRow>
           {onExit && (

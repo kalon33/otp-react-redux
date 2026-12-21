@@ -22,7 +22,7 @@ index 36a87e7..0a2ed98 100644
              length
              points
 diff --git a/node_modules/@opentripplanner/core-utils/esm/query-gen.js b/node_modules/@opentripplanner/core-utils/esm/query-gen.js
-index 4e9c1b2..a1e1b7e 100644
+index 4e9c1b2..4329b58 100644
 --- a/node_modules/@opentripplanner/core-utils/esm/query-gen.js
 +++ b/node_modules/@opentripplanner/core-utils/esm/query-gen.js
 @@ -4,7 +4,7 @@ function ownKeys(e, r) { var t = Object.keys(e); if (Object.getOwnPropertySymbol
@@ -34,6 +34,15 @@ index 4e9c1b2..a1e1b7e 100644
  import { isTransit } from "./itinerary";
  /**
   * Mode Settings can contain additional modes to add to the query,
+@@ -148,7 +148,7 @@ export function generateOtp2Query(otpQueryParams, homeTimezone) {
+         }
+       },
+       // Plan had this flipped...
+-      includeRealTimeCancellations: omitCanceled !== true,
++      includeRealTimeCancellations: omitCanceled === true,
+       transitFilter: transitFilter,
+       walkReluctance: walkReluctance,
+       walkSpeed: walkSpeed,
 diff --git a/node_modules/@opentripplanner/core-utils/lib/planQuery.graphql b/node_modules/@opentripplanner/core-utils/lib/planQuery.graphql
 index 36a87e7..0a2ed98 100644
 --- a/node_modules/@opentripplanner/core-utils/lib/planQuery.graphql
@@ -58,7 +67,7 @@ index 36a87e7..0a2ed98 100644
              length
              points
 diff --git a/node_modules/@opentripplanner/core-utils/lib/query-gen.js b/node_modules/@opentripplanner/core-utils/lib/query-gen.js
-index d4b5ef6..223de29 100644
+index d4b5ef6..0aa8bf8 100644
 --- a/node_modules/@opentripplanner/core-utils/lib/query-gen.js
 +++ b/node_modules/@opentripplanner/core-utils/lib/query-gen.js
 @@ -9,7 +9,7 @@ exports.generateOtp2Query = generateOtp2Query;
@@ -70,6 +79,15 @@ index d4b5ef6..223de29 100644
  /**
   * Mode Settings can contain additional modes to add to the query,
   * this function extracts those additional modes from the settings
+@@ -154,7 +154,7 @@ function generateOtp2Query(otpQueryParams, homeTimezone, planQuery = DefaultPlan
+         }
+       },
+       // Plan had this flipped...
+-      includeRealTimeCancellations: omitCanceled !== true,
++      includeRealTimeCancellations: omitCanceled === true,
+       transitFilter,
+       walkReluctance,
+       walkSpeed,
 diff --git a/node_modules/@opentripplanner/core-utils/src/planQuery.graphql b/node_modules/@opentripplanner/core-utils/src/planQuery.graphql
 index 36a87e7..0a2ed98 100644
 --- a/node_modules/@opentripplanner/core-utils/src/planQuery.graphql
