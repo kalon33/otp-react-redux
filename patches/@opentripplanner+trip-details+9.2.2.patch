@@ -1,0 +1,221 @@
+diff --git a/node_modules/@opentripplanner/trip-details/esm/components/fares-v2-table.js b/node_modules/@opentripplanner/trip-details/esm/components/fares-v2-table.js
+index 29a9e15..c18240f 100644
+--- a/node_modules/@opentripplanner/trip-details/esm/components/fares-v2-table.js
++++ b/node_modules/@opentripplanner/trip-details/esm/components/fares-v2-table.js
+@@ -149,7 +149,7 @@ var FaresV2Table = function FaresV2Table(_ref) {
+       // Only consider alternateFareProducts if current product is dependent
+       var dependentAlternateFareProducts =
+       // Only consider non-transfer fare products as alternative fare products.
+-      isDependent && alternateFareProducts;
++      isDependent ? alternateFareProducts : null;
+ 
+       // Calculate pre-tranfer amount either via alternate fare or fare-id matching (price.originalAmount)
+       var originalAmount = (dependentAlternateFareProducts === null || dependentAlternateFareProducts === void 0 || (_dependentAlternateFa = dependentAlternateFareProducts[0]) === null || _dependentAlternateFa === void 0 ? void 0 : _dependentAlternateFa.price.amount) - (legPrice === null || legPrice === void 0 ? void 0 : legPrice.amount) || (appliedFareProduct === null || appliedFareProduct === void 0 ? void 0 : appliedFareProduct.price.amount) - (legPrice === null || legPrice === void 0 ? void 0 : legPrice.amount);
+@@ -159,17 +159,20 @@ var FaresV2Table = function FaresV2Table(_ref) {
+           textAlign: "left"
+         },
+         scope: "row"
+-      }, (medium === null || medium === void 0 ? void 0 : medium.id) && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(FormattedMessage, {
++      }, (medium === null || medium === void 0 ? void 0 : medium.id) && /*#__PURE__*/React.createElement("span", {
++        key: "medium-name"
++      }, /*#__PURE__*/React.createElement(FormattedMessage, {
+         id: "config.fares.media.".concat(descope(medium.id)),
+         defaultMessage: medium.name
+       }), " "), (rider === null || rider === void 0 ? void 0 : rider.id) && /*#__PURE__*/React.createElement(FormattedMessage, {
++        key: "rider-name",
+         id: "config.fares.riderCategory.".concat(descope(rider.id)),
+         defaultMessage: rider.name
+       }), !(medium !== null && medium !== void 0 && medium.id) && !(rider !== null && rider !== void 0 && rider.id) ? FailDash : null), /*#__PURE__*/React.createElement("td", {
+         style: {
+           textAlign: legPrice ? "right" : "center"
+         },
+-        title: isTransfer && intl.formatMessage({
++        title: !isTransfer ? undefined : intl.formatMessage({
+           description: "Text explaining the transfer discount applied to this fare.",
+           id: "otpUi.TripDetails.transferDiscountExplanation"
+         }, {
+@@ -196,7 +199,7 @@ var FaresV2Table = function FaresV2Table(_ref) {
+           style: {
+             textAlign: fare !== null && fare !== void 0 && fare.amount ? "right" : "center"
+           },
+-          title: (fare === null || fare === void 0 ? void 0 : fare.amount) === undefined && intl.formatMessage({
++          title: (fare === null || fare === void 0 ? void 0 : fare.amount) !== undefined ? undefined : intl.formatMessage({
+             id: "otpUi.TripDetails.missingFareTotal"
+           })
+         }, /*#__PURE__*/React.createElement("em", null, (fare === null || fare === void 0 ? void 0 : fare.amount) !== undefined ? renderFare(fare === null || fare === void 0 ? void 0 : fare.currency.code, fare === null || fare === void 0 ? void 0 : fare.amount) : FailDash)));
+@@ -205,11 +208,15 @@ var FaresV2Table = function FaresV2Table(_ref) {
+   });
+   return /*#__PURE__*/React.createElement(StripedTable, null, /*#__PURE__*/React.createElement(InvisibleA11yCaption, null, /*#__PURE__*/React.createElement(FormattedMessage, {
+     id: "otpUi.TripDetails.transitFareTable"
+-  })), rows.map(function (r, index) {
++  })), /*#__PURE__*/React.createElement("tbody", null, rows.map(function (r, rowIndex) {
+     return /*#__PURE__*/React.createElement("tr", {
+-      key: index
+-    }, r);
+-  }));
++      key: "row-".concat(rowIndex)
++    }, r.map(function (cell, cellIndex) {
++      return /*#__PURE__*/React.createElement(React.Fragment, {
++        key: "cell-".concat(rowIndex, "-").concat(cellIndex)
++      }, cell);
++    }));
++  })));
+ };
+ export default FaresV2Table;
+ //# sourceMappingURL=fares-v2-table.js.map
+\ No newline at end of file
+diff --git a/node_modules/@opentripplanner/trip-details/lib/components/fares-v2-table.js b/node_modules/@opentripplanner/trip-details/lib/components/fares-v2-table.js
+index 41d5ac5..378713d 100644
+--- a/node_modules/@opentripplanner/trip-details/lib/components/fares-v2-table.js
++++ b/node_modules/@opentripplanner/trip-details/lib/components/fares-v2-table.js
+@@ -143,7 +143,7 @@ const FaresV2Table = ({
+       // Only consider alternateFareProducts if current product is dependent
+       const dependentAlternateFareProducts =
+       // Only consider non-transfer fare products as alternative fare products.
+-      isDependent && alternateFareProducts;
++      isDependent ? alternateFareProducts : null;
+ 
+       // Calculate pre-tranfer amount either via alternate fare or fare-id matching (price.originalAmount)
+       const originalAmount = (dependentAlternateFareProducts === null || dependentAlternateFareProducts === void 0 || (_dependentAlternateFa = dependentAlternateFareProducts[0]) === null || _dependentAlternateFa === void 0 ? void 0 : _dependentAlternateFa.price.amount) - (legPrice === null || legPrice === void 0 ? void 0 : legPrice.amount) || (appliedFareProduct === null || appliedFareProduct === void 0 ? void 0 : appliedFareProduct.price.amount) - (legPrice === null || legPrice === void 0 ? void 0 : legPrice.amount);
+@@ -153,17 +153,20 @@ const FaresV2Table = ({
+           textAlign: "left"
+         },
+         scope: "row"
+-      }, (medium === null || medium === void 0 ? void 0 : medium.id) && /*#__PURE__*/_react.default.createElement(_react.default.Fragment, null, /*#__PURE__*/_react.default.createElement(_reactIntl.FormattedMessage, {
++      }, (medium === null || medium === void 0 ? void 0 : medium.id) && /*#__PURE__*/_react.default.createElement("span", {
++        key: "medium-name"
++      }, /*#__PURE__*/_react.default.createElement(_reactIntl.FormattedMessage, {
+         id: `config.fares.media.${descope(medium.id)}`,
+         defaultMessage: medium.name
+       }), " "), (rider === null || rider === void 0 ? void 0 : rider.id) && /*#__PURE__*/_react.default.createElement(_reactIntl.FormattedMessage, {
++        key: "rider-name",
+         id: `config.fares.riderCategory.${descope(rider.id)}`,
+         defaultMessage: rider.name
+       }), !(medium !== null && medium !== void 0 && medium.id) && !(rider !== null && rider !== void 0 && rider.id) ? FailDash : null), /*#__PURE__*/_react.default.createElement("td", {
+         style: {
+           textAlign: legPrice ? "right" : "center"
+         },
+-        title: isTransfer && intl.formatMessage({
++        title: !isTransfer ? undefined : intl.formatMessage({
+           description: "Text explaining the transfer discount applied to this fare.",
+           id: "otpUi.TripDetails.transferDiscountExplanation"
+         }, {
+@@ -190,7 +193,7 @@ const FaresV2Table = ({
+           style: {
+             textAlign: fare !== null && fare !== void 0 && fare.amount ? "right" : "center"
+           },
+-          title: (fare === null || fare === void 0 ? void 0 : fare.amount) === undefined && intl.formatMessage({
++          title: (fare === null || fare === void 0 ? void 0 : fare.amount) !== undefined ? undefined : intl.formatMessage({
+             id: "otpUi.TripDetails.missingFareTotal"
+           })
+         }, /*#__PURE__*/_react.default.createElement("em", null, (fare === null || fare === void 0 ? void 0 : fare.amount) !== undefined ? (0, _utils.renderFare)(fare === null || fare === void 0 ? void 0 : fare.currency.code, fare === null || fare === void 0 ? void 0 : fare.amount) : FailDash)));
+@@ -199,9 +202,11 @@ const FaresV2Table = ({
+   });
+   return /*#__PURE__*/_react.default.createElement(StripedTable, null, /*#__PURE__*/_react.default.createElement(_styled.InvisibleA11yCaption, null, /*#__PURE__*/_react.default.createElement(_reactIntl.FormattedMessage, {
+     id: "otpUi.TripDetails.transitFareTable"
+-  })), rows.map((r, index) => /*#__PURE__*/_react.default.createElement("tr", {
+-    key: index
+-  }, r)));
++  })), /*#__PURE__*/_react.default.createElement("tbody", null, rows.map((r, rowIndex) => /*#__PURE__*/_react.default.createElement("tr", {
++    key: `row-${rowIndex}`
++  }, r.map((cell, cellIndex) => /*#__PURE__*/_react.default.createElement(_react.default.Fragment, {
++    key: `cell-${rowIndex}-${cellIndex}`
++  }, cell))))));
+ };
+ var _default = exports.default = FaresV2Table;
+ //# sourceMappingURL=fares-v2-table.js.map
+\ No newline at end of file
+diff --git a/node_modules/@opentripplanner/trip-details/src/components/fares-v2-table.tsx b/node_modules/@opentripplanner/trip-details/src/components/fares-v2-table.tsx
+index 5ff5e13..d9cccbd 100644
+--- a/node_modules/@opentripplanner/trip-details/src/components/fares-v2-table.tsx
++++ b/node_modules/@opentripplanner/trip-details/src/components/fares-v2-table.tsx
+@@ -1,5 +1,5 @@
+ /* eslint-disable no-underscore-dangle */
+-import React from "react";
++import React, { Fragment } from "react";
+ import { Leg, MediumRiderWhitelist } from "@opentripplanner/types";
+ import coreUtils from "@opentripplanner/core-utils";
+ import { FormattedMessage, useIntl } from "react-intl";
+@@ -154,7 +154,7 @@ const FaresV2Table = ({
+           </em>
+         </th>
+       ) : (
+-        <></>
++        <Fragment />
+       )
+     ]
+   ];
+@@ -181,9 +181,9 @@ const FaresV2Table = ({
+       // Only consider alternateFareProducts if current product is dependent
+       const dependentAlternateFareProducts =
+         // Only consider non-transfer fare products as alternative fare products.
+-        isDependent && alternateFareProducts;
++        isDependent ? alternateFareProducts : null;
+ 
+-      // Calculate pre-tranfer amount either via alternate fare or fare-id matching (price.originalAmount)
++      // Calculate pre-transfer amount either via alternate fare or fare-id matching (price.originalAmount)
+       const originalAmount =
+         dependentAlternateFareProducts?.[0]?.price.amount - legPrice?.amount ||
+         appliedFareProduct?.price.amount - legPrice?.amount;
+@@ -198,15 +198,16 @@ const FaresV2Table = ({
+           {index === 0 && (
+             <th style={{ textAlign: "left" }} scope="row">
+               {medium?.id && (
+-                <>
++                <span key="medium-name">
+                   <FormattedMessage
+                     id={`config.fares.media.${descope(medium.id)}`}
+                     defaultMessage={medium.name}
+                   />{" "}
+-                </>
++                </span>
+               )}
+               {rider?.id && (
+                 <FormattedMessage
++                  key="rider-name"
+                   id={`config.fares.riderCategory.${descope(rider.id)}`}
+                   defaultMessage={rider.name}
+                 />
+@@ -217,8 +218,9 @@ const FaresV2Table = ({
+           <td
+             style={{ textAlign: legPrice ? "right" : "center" }}
+             title={
+-              isTransfer &&
+-              intl.formatMessage(
++              !isTransfer
++              ? undefined
++              : intl.formatMessage(
+                 {
+                   description:
+                     "Text explaining the transfer discount applied to this fare.",
+@@ -260,8 +262,9 @@ const FaresV2Table = ({
+           <td
+             style={{ textAlign: fare?.amount ? "right" : "center" }}
+             title={
+-              fare?.amount === undefined &&
+-              intl.formatMessage({
++              fare?.amount !== undefined
++              ? undefined
++              : intl.formatMessage({
+                 id: "otpUi.TripDetails.missingFareTotal"
+               })
+             }
+@@ -282,9 +285,15 @@ const FaresV2Table = ({
+       <InvisibleA11yCaption>
+         <FormattedMessage id="otpUi.TripDetails.transitFareTable" />
+       </InvisibleA11yCaption>
+-      {rows.map((r, index) => (
+-        <tr key={index}>{r}</tr>
+-      ))}
++      <tbody>
++        {rows.map((r, rowIndex) => (
++          <tr key={`row-${rowIndex}`}>
++            {r.map((cell, cellIndex) => (
++              <Fragment key={`cell-${rowIndex}-${cellIndex}`}>{cell}</Fragment>
++            ))}
++          </tr>
++        ))}
++      </tbody>
+     </StripedTable>
+   );
+ };
