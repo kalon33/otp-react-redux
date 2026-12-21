@@ -331,6 +331,7 @@ const trackingStore = (goModeOverrides: any = {}) => {
 describe('startPositionTracking on the native path', () => {
   let plugin: ReturnType<typeof installBridge>
   let warn: jest.SpyInstance
+  let nowSpy: jest.SpyInstance
   let clock = NOW
 
   /**
@@ -347,16 +348,18 @@ describe('startPositionTracking on the native path', () => {
   beforeEach(() => {
     jest.useFakeTimers()
     clock = NOW
-    jest.spyOn(Date, 'now').mockImplementation(() => clock)
+    nowSpy = jest.spyOn(Date, 'now').mockImplementation(() => clock)
     plugin = installBridge()
     warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined)
   })
 
   afterEach(async () => {
+    // Restore the spy before the fake timers go: Jest 30 fakes Date too, so
+    // once real timers are back Date.now is no longer the spy.
+    nowSpy.mockRestore()
     jest.clearAllTimers()
     jest.useRealTimers()
     warn.mockRestore()
-    ;(Date.now as jest.Mock).mockRestore()
     await stopNativeGps()
     delete (window as any).Capacitor
   })

@@ -260,6 +260,7 @@ async function executeTest(page, isMobile, isCallTaker) {
 
   // Go back to trip viewer, select Holmes station (first stop on trip viewer, no screenshot)
   await page.goBack({ timeout: 5000 })
+  await page.waitForTimeout(2000)
   await page.click('.percy-stop:first-of-type button:first-of-type')
 
   // Open schedule view

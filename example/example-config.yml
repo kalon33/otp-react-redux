@@ -258,11 +258,22 @@ modes:
     - iconName: bicycle
       key: bicycle
       modes:
-        # Modes can contain a qualifier
-        # See OTP documentation for details
+        # bicycle only
         - mode: BICYCLE
+          input:
+            direct: [BICYCLE]
+            directOnly: true
+        # bicycle + transit
         - mode: BICYCLE
-          qualifier: RENT
+          # id of the button/check box that has to be selected
+          # for this mode combination to be used.
+          requiredModeButtonKey: transit
+          input:
+            transit:
+              access: [BICYCLE]
+              egress: [BICYCLE]
+              transfer: [BICYCLE]
+            transitOnly: true
     - iconName: car
       key: car
       modes:
@@ -705,8 +716,12 @@ disableSingleItineraryDays: false
 
 # API key to make Mapillary API calls. These are used to show street imagery.
 # Mapillary calls these "Client Tokens". They can be created at https://www.mapillary.com/dashboard/developers
+
+# If using Google as a provider, no API key is required
 # mapillary:
 #   key: <Mapillary Key>
+#   provider: GOOGLE | MAPILLARY (default) -- defined in core-utils
+#   
 
 ### Setting to enable touch-friendly behavior
 ### e.g. on touch-screen kiosks that run a desktop OS.

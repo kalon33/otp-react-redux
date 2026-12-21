@@ -210,7 +210,18 @@ const at = (hms: string, dateIso: string) =>
 const has0928 = existsSync(path.join(FIXTURES, 'ride-0928-1651.json'))
 const has0915 = existsSync(path.join(FIXTURES, 'orange-0915-0931.json'))
 
-;(has0928 ? describe : describe.skip)(
+// Jest 30 runs the body of a skipped `describe` too, and these bodies replay a
+// recorded fixture while they are collected. Without the fixture the body is
+// not run at all; a skipped placeholder test says why.
+const describeWithFixture =
+  (present: boolean) => (name: string, body: () => void) =>
+    present
+      ? describe(name, body)
+      : describe.skip(name, () => {
+          it.skip('needs its recorded fixture', () => undefined)
+        })
+
+;describeWithFixture(has0928)(
   'the 2026-09-28 Orange Line leg, riding 8220 (35.1, 12.11)',
   () => {
     const day = '2026-09-28'
@@ -267,7 +278,7 @@ const has0915 = existsSync(path.join(FIXTURES, 'orange-0915-0931.json'))
     })
   }
 )
-;(has0915 ? describe : describe.skip)(
+;describeWithFixture(has0915)(
   'the 2026-09-15 Orange Line leg still tracks (09-15 corridor gate bar)',
   () => {
     const day = '2026-09-15'

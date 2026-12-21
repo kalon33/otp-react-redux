@@ -1,63 +1,63 @@
-// Jest Snapshot v1, https://goo.gl/fbAQLP
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
 
 exports[`lib > reducers > create-otp-reducer should be able to create the initial state 1`] = `
-Object {
+{
   "activeSearchId": 0,
-  "bikeExplore": Object {
+  "bikeExplore": {
     "mode": "direct",
-    "order": Array [],
-    "searches": Object {},
+    "order": [],
+    "searches": {},
   },
-  "config": Object {
-    "autoPlan": Object {
+  "config": {
+    "autoPlan": {
       "default": "ONE_LOCATION_CHANGED",
       "mobile": "BOTH_LOCATIONS_CHANGED",
     },
     "debouncePlanTimeMs": 0,
     "homeTimezone": "America/Los_Angeles",
-    "language": Object {},
+    "language": {},
     "onTimeThresholdSeconds": 60,
-    "phoneFormatOptions": Object {
+    "phoneFormatOptions": {
       "countryCode": "US",
     },
     "realtimeEffectsDisplayThreshold": 120,
-    "stopViewer": Object {
+    "stopViewer": {
       "showBlockIds": false,
     },
-    "transitOperators": Array [],
+    "transitOperators": [],
   },
-  "currentQuery": Object {
+  "currentQuery": {
     "date": "2019-08-04",
     "departArrive": "NOW",
-    "intermediatePlaces": Array [],
+    "intermediatePlaces": [],
     "mode": "WALK,TRANSIT",
     "numItineraries": 3,
     "roundTrip": false,
     "routingType": "ITINERARY",
     "stayMinutes": 60,
-    "stopStays": Array [],
+    "stopStays": [],
     "time": "19:34",
   },
-  "filter": Object {
-    "sort": Object {
+  "filter": {
+    "sort": {
       "direction": "ASC",
       "type": "BEST",
     },
   },
-  "goMode": Object {
+  "goMode": {
     "activeItinerary": null,
     "alightedFrom": null,
     "arm": null,
     "arrivedAt": null,
     "arrivedDelay": null,
-    "auto": Object {
-      "leftRouteSets": Array [],
+    "auto": {
+      "leftRouteSets": [],
       "on": false,
       "preset": "fastest",
       "switches": 0,
       "undo": null,
     },
-    "boardingPrompt": Object {
+    "boardingPrompt": {
       "chooseBus": false,
       "chooseBusError": null,
       "lastDismissedAt": null,
@@ -73,21 +73,21 @@ Object {
     "exploreMode": "direct",
     "fasterRoute": null,
     "isActive": false,
-    "liveLegTimes": Object {},
+    "liveLegTimes": {},
     "multiStop": null,
     "nearDestination": null,
-    "notifications": Object {
+    "notifications": {
       "enabled": true,
-      "recentNotifications": Array [],
-      "sentNotifications": Array [],
+      "recentNotifications": [],
+      "sentNotifications": [],
       "soundEnabled": false,
       "vibrationEnabled": true,
     },
-    "onboard": Object {
-      "alightOptions": Array [],
+    "onboard": {
+      "alightOptions": [],
       "answeredCandidates": null,
       "bestAlightStop": null,
-      "candidates": Array [],
+      "candidates": [],
       "confirmingAtMs": null,
       "failedCandidates": null,
       "keepRouteId": null,
@@ -105,9 +105,9 @@ Object {
     "originalFrom": null,
     "planStopOffer": null,
     "progress": null,
-    "reRoute": Object {
+    "reRoute": {
       "autoApply": false,
-      "candidates": Array [],
+      "candidates": [],
       "keepRouteId": null,
       "reason": null,
       "searchId": null,
@@ -118,93 +118,94 @@ Object {
     "riding": null,
     "roundTrip": null,
     "routeMatch": null,
-    "simulation": Object {
+    "simulation": {
       "pointIndex": 0,
       "speedMultiplier": 1,
       "status": "idle",
       "totalPoints": 0,
     },
-    "tracking": Object {
+    "tracking": {
       "error": null,
       "interval": 8000,
       "isTracking": false,
       "lastPosition": null,
       "lastTrustedPosition": null,
     },
-    "turnCues": Object {
+    "turnCues": {
       "enabledByDefault": false,
-      "legOverrides": Object {},
+      "legOverrides": {},
     },
-    "ui": Object {
+    "ui": {
       "activeLeg": null,
       "backgrounded": false,
       "mapFollowUser": true,
     },
     "units": "imperial",
-    "vehicleMatch": Object {
+    "vehicleMatch": {
       "consecutiveFrames": 0,
       "consecutiveMatches": 0,
       "emptyPolls": 0,
       "match": null,
-      "nearbyVehicles": Array [],
+      "nearbyVehicles": [],
       "trackedRouteId": null,
     },
   },
   "initialUrl": "/",
   "lastActionMillis": 0,
-  "legFrequency": Object {},
-  "location": Object {
-    "currentPosition": Object {
+  "legFrequency": {},
+  "location": {
+    "currentPosition": {
       "coords": null,
       "error": null,
       "fetching": false,
     },
-    "nearbyStops": Array [],
-    "sessionSearches": Array [],
+    "nearbyStops": [],
+    "sessionSearches": [],
   },
-  "modeSettingDefinitions": Array [],
-  "overlay": Object {
-    "bikeRental": Object {
-      "stations": Array [],
+  "modeSettingDefinitions": [],
+  "overlay": {
+    "bikeRental": {
+      "stations": [],
     },
-    "carRental": Object {
-      "stations": Array [],
+    "carRental": {
+      "stations": [],
     },
-    "parkAndRide": Object {
+    "parkAndRide": {
       "locations": null,
     },
-    "transit": Object {
-      "stops": Array [],
+    "transit": {
+      "stops": [],
     },
     "transitive": null,
-    "vehicleRental": Object {
-      "stations": Array [],
+    "vehicleRental": {
+      "stations": [],
     },
-    "zipcar": Object {
-      "locations": Array [],
+    "zipcar": {
+      "locations": [],
     },
   },
-  "roundTrip": Object {
+  "roundTrip": {
     "returnPlan": null,
   },
-  "searches": Object {},
-  "tnc": Object {
-    "etaEstimates": Object {},
-    "rideEstimates": Object {},
+  "searches": {},
+  "tnc": {
+    "etaEstimates": {},
+    "rideEstimates": {},
   },
-  "transitIndex": Object {
-    "areaStops": Object {},
-    "feeds": Array [],
-    "routes": Object {},
+  "transitIndex": {
+    "areaStops": {},
+    "feeds": [],
+    "routes": {},
     "routesFetchStatus": 0,
-    "stops": Object {},
-    "trips": Object {},
+    "stops": {},
+    "trips": {},
   },
-  "ui": Object {
+  "ui": {
     "diagramLeg": null,
-    "errors": Object {
+    "errors": {
       "networkConnectionLost": false,
     },
+    "injectedUrlParams": {},
     "loadedModules": Set {},
     "loadingMessages": false,
     "locale": null,
@@ -212,30 +213,30 @@ Object {
     "mainPanelContent": null,
     "mapPickLocationType": null,
     "mobileScreen": 1,
-    "nearbyView": Object {
-      "filters": Object {
+    "nearbyView": {
+      "filters": {
         "BikeRentalStation": true,
         "RentalVehicle": true,
         "Stop": true,
         "VehicleParking": true,
       },
     },
-    "popup": Object {
+    "popup": {
       "id": null,
     },
     "printView": false,
-    "routeViewer": Object {
-      "filter": Object {
+    "routeViewer": {
+      "filter": {
         "agency": null,
         "mode": null,
         "search": "",
       },
     },
-    "stopClosures": Object {
+    "stopClosures": {
       "closedStops": undefined,
       "error": undefined,
     },
-    "timetable": Object {},
+    "timetable": {},
   },
 }
 `;

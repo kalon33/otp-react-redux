@@ -12,18 +12,18 @@ index a007ed5..e783368 100644
        onSettingsUpdate: onSettingsUpdate,
        onAllSubmodesDisabled: onAllSubmodesDisabled,
 diff --git a/node_modules/@opentripplanner/trip-form/esm/MetroModeSelector/index.js b/node_modules/@opentripplanner/trip-form/esm/MetroModeSelector/index.js
-index d1abd81..3c50d70 100644
+index 0b7d8ab..0642248 100644
 --- a/node_modules/@opentripplanner/trip-form/esm/MetroModeSelector/index.js
 +++ b/node_modules/@opentripplanner/trip-form/esm/MetroModeSelector/index.js
-@@ -82,7 +82,7 @@ export default function ModeSelector(_ref2) {
+@@ -81,7 +81,7 @@ export default function ModeSelector(_ref2) {
        activeHoverColor: activeHoverColor,
        fillModeIcons: fillModeIcons,
        id: button.key,
 -      key: button.label,
 +      key: button.key,
        modeButton: button,
-       onSettingsUpdate: onSettingsUpdate,
        onToggle: useCallback(function () {
+         onToggleModeButton(button.key, !button.enabled);
 diff --git a/node_modules/@opentripplanner/trip-form/lib/MetroModeSelector/AdvancedModeSubsettingsContainer.js b/node_modules/@opentripplanner/trip-form/lib/MetroModeSelector/AdvancedModeSubsettingsContainer.js
 index 9a7b25d..ba8c69a 100644
 --- a/node_modules/@opentripplanner/trip-form/lib/MetroModeSelector/AdvancedModeSubsettingsContainer.js
@@ -38,18 +38,18 @@ index 9a7b25d..ba8c69a 100644
        onSettingsUpdate: onSettingsUpdate,
        onAllSubmodesDisabled: onAllSubmodesDisabled,
 diff --git a/node_modules/@opentripplanner/trip-form/lib/MetroModeSelector/index.js b/node_modules/@opentripplanner/trip-form/lib/MetroModeSelector/index.js
-index db92398..d5a0fca 100644
+index 3cc3f25..78fc23c 100644
 --- a/node_modules/@opentripplanner/trip-form/lib/MetroModeSelector/index.js
 +++ b/node_modules/@opentripplanner/trip-form/lib/MetroModeSelector/index.js
-@@ -77,7 +77,7 @@ function ModeSelector({
+@@ -76,7 +76,7 @@ function ModeSelector({
      activeHoverColor: activeHoverColor,
      fillModeIcons: fillModeIcons,
      id: button.key,
 -    key: button.label,
 +    key: button.key,
      modeButton: button,
-     onSettingsUpdate: onSettingsUpdate,
      onToggle: (0, _react.useCallback)(() => {
+       onToggleModeButton(button.key, !button.enabled);
 diff --git a/node_modules/@opentripplanner/trip-form/src/MetroModeSelector/AdvancedModeSubsettingsContainer.tsx b/node_modules/@opentripplanner/trip-form/src/MetroModeSelector/AdvancedModeSubsettingsContainer.tsx
 index 515bf28..308d71d 100644
 --- a/node_modules/@opentripplanner/trip-form/src/MetroModeSelector/AdvancedModeSubsettingsContainer.tsx
@@ -64,15 +64,15 @@ index 515bf28..308d71d 100644
              onSettingsUpdate={onSettingsUpdate}
              onAllSubmodesDisabled={onAllSubmodesDisabled}
 diff --git a/node_modules/@opentripplanner/trip-form/src/MetroModeSelector/index.tsx b/node_modules/@opentripplanner/trip-form/src/MetroModeSelector/index.tsx
-index 58fefaa..6f58b5c 100644
+index 3fba7de..8f21793 100644
 --- a/node_modules/@opentripplanner/trip-form/src/MetroModeSelector/index.tsx
 +++ b/node_modules/@opentripplanner/trip-form/src/MetroModeSelector/index.tsx
-@@ -241,7 +241,7 @@ export default function ModeSelector({
+@@ -234,7 +234,7 @@ export default function ModeSelector({
            activeHoverColor={activeHoverColor}
            fillModeIcons={fillModeIcons}
            id={button.key}
 -          key={button.label}
 +          key={button.key}
            modeButton={button}
-           onSettingsUpdate={onSettingsUpdate}
            onToggle={useCallback(() => {
+             onToggleModeButton(button.key, !button.enabled);

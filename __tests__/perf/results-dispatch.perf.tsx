@@ -60,7 +60,14 @@ const globalAny: any = global
 // Benchmarks take minutes and need data that CI lacks: skipped unless PERF_BENCH=1
 // (scripts/perf/bench.sh sets it). A plain `yarn unit` skips this file.
 const RUN = process.env.PERF_BENCH === '1'
-const describeBench = RUN ? describe : describe.skip
+// Jest 30 refuses hooks in a describe block that holds no test, which is the
+// case here whenever the benchmark is off or its capture is absent. A skipped
+// placeholder test keeps the block valid.
+const describeBench = (name: string, fn: () => void) =>
+  (RUN ? describe : describe.skip)(name, () => {
+    it.skip('is a benchmark (set PERF_BENCH=1 to run)', () => undefined)
+    fn()
+  })
 
 // Count + time every deep clone the app makes (narrative-itineraries imports
 // the `clone` package directly).
