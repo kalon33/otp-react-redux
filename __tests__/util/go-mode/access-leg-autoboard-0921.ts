@@ -641,8 +641,13 @@ describe('util > go-mode > the false boards it stays silent on (23.6)', () => {
     // high-confidence match, and the access-leg path is never consulted at
     // all. Re-measured with ACCESS_BOARD_MIN_SPEED_MPS raised to 1e9 — i.e.
     // with 23.6 switched off — the same action lands at the same millisecond.
+    //
+    // 77.2(b), 2026-12-30: that 10:49:55 fact rested on ONE frame of 8216
+    // scored on two ticks. A first establishment now needs a time-aligned
+    // frame or two distinct frames, and it lands at 10:50:54 — six seconds
+    // before the rider boarded (~10:51:00), not 65 (backlog 25.3).
     expect(r.setRiding).toHaveLength(1)
-    expect(hhmmss(r.setRiding[0].payload.boardedAt)).toBe('10:49:55')
+    expect(hhmmss(r.setRiding[0].payload.boardedAt)).toBe('10:50:54')
     expect(r.setRiding[0].payload.legIndex).toBe(1)
   })
 

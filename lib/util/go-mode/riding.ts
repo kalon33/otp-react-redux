@@ -2,6 +2,7 @@ import type { Leg } from '@opentripplanner/types'
 
 import { bearingBetween } from './turn-view'
 import { calculateDistance, decodeLegGeometry } from './position-matching'
+import { COMPANY_APART_M } from './vehicle-company'
 import {
   findVehicleById,
   FIX_ACCURACY_MAX_M,
@@ -12,6 +13,7 @@ import {
 import { hasUsablePosition } from './vehicle-matching'
 import type { RidingState } from './types'
 import type { RouteMatchResult } from './position-matching'
+import type { VehicleCompany } from './vehicle-company'
 import type { VehicleMatchResult, VehiclePosition } from './vehicle-matching'
 
 /**
@@ -1090,6 +1092,15 @@ export interface RidingDecisionInput {
     tripId: string | null
     vehicleId: string | null
   } | null
+  /**
+   * The time-aligned company record for the vehicle this tick's match names
+   * (`trackRidingCompany`, util/go-mode/vehicle-company): each of its feed
+   * frames read against where the rider was at that frame's own moment. Read
+   * only on a FIRST establishment from a match — see
+   * {@link vehicleEstablishIsTimeAligned}. Omitted (or null) reads as "not
+   * judged", which leaves the distinct-frame count to decide.
+   */
+  establishCompany?: VehicleCompany | null
   /** Reported accuracy of the fix behind this tick, in metres. */
   fixAccuracyM?: number | null
   /**
@@ -1122,6 +1133,7 @@ export interface RidingDecisionInput {
   ridingCorridor?: Pick<RouteMatchResult, 'isOnRoute'> | null
   routeMatch: RouteMatchResult
   vehicleMatch: {
+    consecutiveFrames?: number
     consecutiveMatches?: number
     match?: VehicleMatchResult | null
   } | null
@@ -1346,6 +1358,62 @@ export function firstEstablishmentIsCorroborated(input: {
 }
 
 /**
+ * Distinct feed frames a `high` match must rest on before it may, by itself,
+ * put a rider aboard for the first time when the rider's own track cannot
+ * vouch for the frame (77.2(b), 35.1's establish half).
+ */
+export const ESTABLISH_MIN_FRAMES = 2
+
+/**
+ * Does a vehicle match say the rider is aboard at more than one moment — or at
+ * the one moment it describes?
+ *
+ * The matcher runs every second and the feed publishes a frame every 15-40 s,
+ * so the tick count that promotes a match to `high` (two same-vehicle ticks)
+ * can be ONE frame scored twice. On 2026-12-09 (ride `mxgfreod-33mc2s`) that
+ * was the whole boarding: Blue Line train 1:31170 matched `low` at 12:35:40
+ * and `high` at 12:35:41 on the same frame (12:34:08, 94 s old, speed 0,
+ * heading null, 312 m from the rider), riding was established at 12:35:42 and
+ * a boarded-earlier re-plan replaced the rest of the rider's trip at 12:35:43
+ * — while the rider rode the 539 west at 12-17 m/s. Read against where the
+ * rider WAS at each of that train's frames, it was 1,059 m (12:34:08), 746 m
+ * (12:34:38), 380 m (12:35:16) and 652 m (12:36:08) away: never once beside
+ * them.
+ *
+ * The question a single frame CAN answer is the time-aligned one, the same
+ * one 47.1 asks to keep a fact (`trackVehicleCompany`): was the rider at that
+ * vehicle when the feed saw it there? So a first establishment from a match
+ * needs one of:
+ *  - the rider's word — a `confirmed` match (their tap, the onboard flow);
+ *  - the company record for THIS vehicle reading together (its frame within
+ *    COMPANY_TOGETHER_M of the rider's fix at the frame's own timestamp);
+ *  - or, when the rider's track cannot judge the frame (no fix near its
+ *    moment), {@link ESTABLISH_MIN_FRAMES} distinct frames.
+ * A latest frame that reads APART (over COMPANY_APART_M at its own moment)
+ * refuses whatever the frame count says: on 12-09 the train's second frame
+ * came at 12:35:58, still 746 m from where the rider had been.
+ *
+ * Only the first establishment asks. Refreshes, re-binds (35.1's
+ * RIDING_REBIND_MIN_FRAMES) and naming the bus of a GPS-established fact are
+ * untouched.
+ */
+export function vehicleEstablishIsTimeAligned(input: {
+  company: VehicleCompany | null | undefined
+  consecutiveFrames: number | null | undefined
+  match: VehicleMatchResult | null | undefined
+}): boolean {
+  const { company, consecutiveFrames, match } = input
+  if (!match?.vehicleId) return false
+  if (match.confidence === 'confirmed') return true
+  const record = company?.vehicleId === match.vehicleId ? company : null
+  if (record?.lastDistanceM != null && record.lastDistanceM > COMPANY_APART_M) {
+    return false
+  }
+  if (record?.verdict === 'together') return true
+  return (consecutiveFrames ?? 0) >= ESTABLISH_MIN_FRAMES
+}
+
+/**
  * How far the rider's own course may sit from the leg's bearing and still read
  * as "carried along this leg" — well inside the matcher's 120° opposing gate,
  * since the question here is the opposite one: is this unmistakably the leg's
@@ -1448,6 +1516,7 @@ export function decideRiding(input: RidingDecisionInput): RidingDecision {
     clearedRiding,
     earlyAlight,
     earlyAlightedFrom,
+    establishCompany,
     fixAccuracyM,
     heldByVehicle,
     matchedLeg,
@@ -1590,9 +1659,19 @@ export function decideRiding(input: RidingDecisionInput): RidingDecision {
   // to be evidence that boarding was possible. On 2026-09-01 ride 1 the bus
   // was still reporting the rider's own stop as its next one when the match
   // was confirmed; the rider was on the platform watching it approach.
+  //
+  // ...and evidence about the moment it describes, not one frame scored on
+  // successive ticks (77.2(b): 2026-12-09, a 94 s-old frame of a train the
+  // rider was 1 km from when the feed saw it) — vehicleEstablishIsTimeAligned.
   const vehicleMayEstablish =
     vehicleSpeaksForLeg &&
-    (prevRiding != null || vehicleReachedBoardStop(match, matchedLeg))
+    (prevRiding != null ||
+      (vehicleReachedBoardStop(match, matchedLeg) &&
+        vehicleEstablishIsTimeAligned({
+          company: establishCompany,
+          consecutiveFrames: vehicleMatch?.consecutiveFrames,
+          match
+        })))
   const aboard = vehicleMayEstablish || gpsPlausiblyAboard
   if (!aboard) return { kind: 'none' }
 

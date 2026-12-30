@@ -464,7 +464,10 @@ const transferMatch = load('transfer-match-1020')
     it('no "94 missed" and no missed-bus re-plan; aboard on the next tick', () => {
       expect(r.missed).toEqual([])
       expect(r.missedReplans).toEqual([])
-      expect(hhmmss(r.sets[0].t)).toBe('09:34:31')
+      // 09:34:33, not 09:34:31 (77.2(b), 2026-12-30): the trip starts at
+      // 09:34:30 and the 94's first frame is older than every fix it holds,
+      // so a first establishment waits for the second distinct frame.
+      expect(hhmmss(r.sets[0].t)).toBe('09:34:33')
       expect(r.sets[0].p).toMatchObject({
         tripId: '1:1186422',
         vehicleId: '1:2015'

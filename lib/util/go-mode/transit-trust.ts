@@ -82,6 +82,14 @@ function runIsSustained(
 // planned board time proves the rider caught an earlier departure.
 export const EARLY_BOARD_MIN_MS = 120000
 
+// ...but only of a riding fact that has stood this long, unless the rider said
+// so (a confirmed match) or the match behind it is a sustained run (77.2(b)).
+// On 2026-12-09 the clock proof fired at 12:35:43 on a fact set at 12:35:42
+// from one 94 s-old frame of a train the rider was never on, and replaced the
+// rest of their trip. A minute is the ~3-frame span RIDING_REBIND_MIN_FRAMES
+// already asks of a rebind.
+export const EARLY_BOARD_MIN_HOLD_MS = 60000
+
 // A GPS fix older than this can't vouch for where the rider is NOW. Native
 // cadence is ~1/s and the browser transit poll is 10s — 15s tolerates one
 // missed poll before the fix stops driving stop counts.
@@ -566,6 +574,7 @@ export function shouldReplanBoardedEarlier({
   liveBoardEpochMs,
   nowMs,
   plannedTripIds,
+  ridingBoardedAtMs,
   ridingLeg,
   ridingTripId,
   vehicleMatchState,
@@ -581,6 +590,10 @@ export function shouldReplanBoardedEarlier({
    * the caller just maps over activeItinerary.legs. Optional: omitted, the
    * stale-anchor gate below simply does not apply. */
   plannedTripIds?: (string | null | undefined)[] | null
+  /** When the riding fact was established (`riding.boardedAt`). The clock
+   * proof needs it to have stood EARLY_BOARD_MIN_HOLD_MS, unless the match is
+   * confirmed or a sustained run; omitted, only those two arm it. */
+  ridingBoardedAtMs?: number | null
   ridingLeg: Leg
   /** The sticky riding fact's trip — the identity replanFromAboard will
    * actually build its splice from. See the trigger/remedy note below. */
@@ -674,6 +687,10 @@ export function shouldReplanBoardedEarlier({
   // when it does not, which is the same live-first order shouldTransitionTo-
   // NextLeg and getEffectiveBoardTimeMs already use.
   const boardMs = liveBoardEpochMs ?? Number(ridingLeg.startTime)
-  const aboardBeforePlanned = nowMs < boardMs - EARLY_BOARD_MIN_MS
+  const factHeld =
+    sustained ||
+    (ridingBoardedAtMs != null &&
+      nowMs - ridingBoardedAtMs >= EARLY_BOARD_MIN_HOLD_MS)
+  const aboardBeforePlanned = nowMs < boardMs - EARLY_BOARD_MIN_MS && factHeld
   return tripMismatch || aboardBeforePlanned
 }
