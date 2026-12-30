@@ -10,9 +10,17 @@
  * that is down.)
  *
  * Required behavior: while the rider is on a transit leg whose route reports no
- * vehicles, vehicleMatch.emptyPolls climbs; once it reaches
- * NO_LIVE_VEHICLE_POLLS the header stops saying "Locating" and admits there is
- * no live data. A poll that DOES return vehicles resets the counter.
+ * vehicles, the route's EMPTY-RESPONSE count
+ * (transitIndex.routes[id].emptyVehiclePolls, bumped once per vehicle response
+ * by the reducer) climbs; once it reaches NO_LIVE_VEHICLE_POLLS the header
+ * stops saying "Locating" and admits there is no live data. A response that
+ * DOES carry vehicles resets the count.
+ *
+ * Since 27.2 (cycle 41) the header reads that count, not the matcher's
+ * vehicleMatch.emptyPolls: the matcher bumps its counter on every position
+ * tick (~1/s) as well as every poll, so one empty response used to flash "No
+ * live bus data". The matcher counter is still checked below as telemetry
+ * (the ride-watch daemon reads it), but no longer decides the header.
  *
  * Harness notes (two determinism fixes, both script-side — the app behaved
  * correctly each time):
@@ -231,92 +239,146 @@ async function main() {
     }
   }, aboard)
 
-  // Poll vehicle matching against a route with no vehicles in the index. Read
-  // the header text after each poll.
+  // Fetch the route's vehicles through the app's own query, eight times, with
+  // the wire forced empty (interception above). Each answer lands as a real
+  // REALTIME_VEHICLE_POSITIONS_RESPONSE in the real reducer. Read the route's
+  // count, the matcher's telemetry counter and the header after each one.
   const trace = await page.evaluate(async (routeId) => {
     // eslint-disable-next-line import/no-absolute-path
     const goMode = await import('/lib/actions/go-mode.js')
+    // eslint-disable-next-line import/no-absolute-path
+    const api = await import('/lib/actions/api.js')
     const dispatch = (a) => window.store.dispatch(a)
     const getState = () => window.store.getState()
-    // The network interception (installed before beginGoMode) guarantees the
-    // feed is empty — no per-poll state mutation needed. One initial clear
-    // covers anything a poll loaded before interception went live.
+    // One initial clear covers anything a poll loaded before interception
+    // went live, so the matcher sees an empty route from here on.
     const idx = getState().otp.transitIndex?.routes || {}
     if (idx[routeId]) idx[routeId].vehicles = []
-    // Zero the counter first — the real 15s poller has been running since Go
-    // Mode started, so emptyPolls is whatever it is by now.
+    // Zero the matcher counter first — the real 15s poller has been running
+    // since Go Mode started, so it is whatever it is by now.
     window.store.dispatch({
       payload: { emptyPolls: 0 },
       type: 'UPDATE_VEHICLE_MATCH'
     })
     const out = []
     for (let i = 0; i < 8; i++) {
+      await dispatch(api.getVehiclePositionsForRoute(routeId))
       goMode.performVehicleMatching(routeId)(dispatch, getState)
-      await new Promise((resolve) => setTimeout(resolve, 60))
-      const g = getState().otp.goMode
+      await new Promise((resolve) => setTimeout(resolve, 150))
+      const otp = getState().otp
       out.push({
-        emptyPolls: g.vehicleMatch.emptyPolls,
+        emptyPolls: otp.goMode.vehicleMatch.emptyPolls,
         header: document.body.innerText.match(
           /Locating your bus\.\.\.|No live bus data — tracking by GPS|Bus not broadcasting yet[^\n]*/
-        )?.[0]
+        )?.[0],
+        routeEmpty: otp.transitIndex.routes?.[routeId]?.emptyVehiclePolls ?? 0
       })
     }
     return out
   }, aboard.routeId)
 
   trace.forEach((t, i) =>
-    console.log(`poll ${i + 1}: emptyPolls=${t.emptyPolls} header=${t.header}`)
+    console.log(
+      `poll ${i + 1}: routeEmptyVehiclePolls=${
+        t.routeEmpty
+      } matcherEmptyPolls=${t.emptyPolls} header=${t.header}`
+    )
   )
 
   const shot = path.join(OUT, 'no-live-vehicle-data.png')
   await page.screenshot({ path: shot })
   console.log('screenshot ->', shot)
 
+  const NO_LIVE_VEHICLE_POLLS = 6
   const last = trace[trace.length - 1]
   const problems = []
-  // What this script owns is the counter reaching the UI through the real
-  // store — the goMode reducer delegation is easy to get silently wrong.
-  // Which string renders at which count is asserted in
-  // __tests__/components/go-mode/transit-progress.js, where the leg times are
-  // not being re-anchored to the next real departure underneath us.
-  // ">= 8" not "=== 8": the app's own 15s poller can land an extra empty poll
-  // inside the loop window, which only accumulates further.
+  // What this script owns is the count reaching the UI through the real
+  // store: the app's own query, the real reducer, the connected card. Which
+  // string renders at which count is asserted in
+  // __tests__/components/go-mode/transit-progress.js and
+  // bus-last-seen-1222.tsx, where the leg times are not being re-anchored to
+  // the next real departure underneath us.
+  // ">= 8" not "=== 8": the app's own 15s poller can land an extra empty
+  // response inside the loop window, which only accumulates further — so the
+  // header is checked against the count read at the same moment.
+  if (last.routeEmpty < 8) {
+    problems.push(
+      `the route's empty-response count should reach 8, got ${last.routeEmpty}`
+    )
+  }
+  trace.forEach((t, i) => {
+    const noLive = t.header === 'No live bus data — tracking by GPS'
+    if (t.routeEmpty >= NO_LIVE_VEHICLE_POLLS && !noLive) {
+      problems.push(
+        `poll ${i + 1}: ${t.routeEmpty} empty responses but header "${
+          t.header
+        }"`
+      )
+    }
+    if (t.routeEmpty < NO_LIVE_VEHICLE_POLLS && noLive) {
+      problems.push(
+        `poll ${i + 1}: "No live bus data" after only ${
+          t.routeEmpty
+        } empty responses`
+      )
+    }
+  })
+  // Telemetry: the matcher's per-tick counter still climbs (the daemon reads
+  // it off UPDATE_VEHICLE_MATCH).
   if (last.emptyPolls < 8) {
-    problems.push(`emptyPolls should reach 8, got ${last.emptyPolls}`)
+    problems.push(`matcher emptyPolls should reach 8, got ${last.emptyPolls}`)
   }
 
-  // A poll that finds a vehicle must reset the counter.
+  // A response that carries a vehicle must reset the route's count, and a
+  // matcher pass that finds one resets the matcher's.
   const afterReset = await page.evaluate(async (routeId) => {
     // eslint-disable-next-line import/no-absolute-path
     const goMode = await import('/lib/actions/go-mode.js')
     const getState = () => window.store.getState()
     const pos = getState().otp.goMode.tracking.lastPosition.coords
-    const idx = getState().otp.transitIndex.routes
-    if (!idx[routeId]) idx[routeId] = {}
-    idx[routeId].vehicles = [
-      {
-        heading: 0,
-        label: '9999',
-        lat: pos.latitude,
-        lon: pos.longitude,
-        patternId: routeId,
+    window.store.dispatch({
+      payload: {
         routeId,
-        seconds: Math.floor(Date.now() / 1000),
-        speed: 8,
-        stopStatus: 'IN_TRANSIT_TO',
-        vehicleId: '9999'
-      }
-    ]
+        vehicles: [
+          {
+            heading: 0,
+            label: '9999',
+            lat: pos.latitude,
+            lon: pos.longitude,
+            patternId: routeId,
+            routeId,
+            seconds: Math.floor(Date.now() / 1000),
+            speed: 8,
+            stopStatus: 'IN_TRANSIT_TO',
+            vehicleId: '9999'
+          }
+        ]
+      },
+      type: 'REALTIME_VEHICLE_POSITIONS_RESPONSE'
+    })
     goMode.performVehicleMatching(routeId)(
       (a) => window.store.dispatch(a),
       getState
     )
     await new Promise((resolve) => setTimeout(resolve, 60))
-    return getState().otp.goMode.vehicleMatch.emptyPolls
+    const otp = getState().otp
+    return {
+      matcher: otp.goMode.vehicleMatch.emptyPolls,
+      route: otp.transitIndex.routes[routeId].emptyVehiclePolls
+    }
   }, aboard.routeId)
-  console.log('emptyPolls after a successful poll:', afterReset)
-  if (afterReset !== 0) {
-    problems.push(`a successful poll must reset emptyPolls, got ${afterReset}`)
+  console.log(
+    `after a response with a vehicle: route=${afterReset.route} matcher=${afterReset.matcher}`
+  )
+  if (afterReset.route !== 0) {
+    problems.push(
+      `a response with a vehicle must reset the route's count, got ${afterReset.route}`
+    )
+  }
+  if (afterReset.matcher !== 0) {
+    problems.push(
+      `a successful match must reset the matcher's emptyPolls, got ${afterReset.matcher}`
+    )
   }
 
   // 75.34 (V4): prove the script exercised "the feed is empty", not "the poll

@@ -8,7 +8,10 @@ import {
   getMockInitialState,
   mockWithProvider
 } from '../../test-utils/mock-data/store'
-import { waitingBusStatus } from '../../../lib/util/go-mode/waiting-at-stop'
+import {
+  resetTripSightings,
+  waitingBusStatus
+} from '../../../lib/util/go-mode/waiting-at-stop'
 import TransitProgress from '../../../lib/components/go-mode/TransitProgress'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -107,6 +110,10 @@ function render({
 }
 
 describe('components > go-mode > the waiting card names the bus (backlog 26.4)', () => {
+  // The card remembers each trip's last sighting at module level (80.2);
+  // every case here starts with the trip never seen.
+  beforeEach(resetTripSightings)
+
   it('says where the trip\'s bus is, not "Locating your bus"', () => {
     const text = render()
     expect(text).toContain('Waiting at I-35W & 98th St Station')
@@ -129,12 +136,18 @@ describe('components > go-mode > the waiting card names the bus (backlog 26.4)',
     expect(text).not.toContain('scheduled')
   })
 
-  it('treats a stale record as not broadcasting', () => {
+  // 80.2 (rider, cycle 41 Q1 = B): a record the phone holds for the trip IS
+  // a sighting — the bus broadcast — so a stale one is not "not broadcasting
+  // yet". Nothing about the bus until it shows up again.
+  it('says nothing about the bus when its record is stale', () => {
     const text = render({
       vehicles: [{ ...BUS, seconds: Math.floor(NOW / 1000) - 600 }]
     })
-    expect(text).toContain('Bus not broadcasting yet')
+    expect(text).toContain('Waiting at I-35W & 98th St Station')
+    expect(text).not.toContain('Bus not broadcasting')
     expect(text).not.toContain('#8205')
+    expect(text).not.toContain('Locating your bus')
+    expect(text).not.toContain('No live bus data')
   })
 
   it("does not key the wait on the plan's leg.startTime", () => {

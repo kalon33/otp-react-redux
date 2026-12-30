@@ -1,10 +1,20 @@
 import { calculateDistance } from './position-matching'
 
 /**
- * Consecutive empty vehicle-position polls (15s apart) after which we stop
- * saying "Locating your bus…" and admit the route has no live vehicle data.
- * Six polls ≈ 90s — long enough to ride out a slow first fetch or a brief
- * feed hiccup, short enough that a rider isn't left staring at a spinner.
+ * Consecutive EMPTY vehicle-position responses for the leg's route after which
+ * the card stops saying "Locating your bus…" and admits the route has no live
+ * vehicle data. Read from `transitIndex.routes[id].emptyVehiclePolls`, which
+ * the reducer bumps once per REALTIME_VEHICLE_POSITIONS_RESPONSE (27.2). At
+ * the 15-16 s cadence six responses ≈ 90 s — long enough to ride out a slow
+ * first fetch or a brief feed hiccup, short enough that a rider isn't left
+ * staring at a spinner (the tick and the 15 s timer can both poll, so a
+ * doubled response shortens that, never lengthens it).
+ *
+ * NOT `goMode.vehicleMatch.emptyPolls`: performVehicleMatching bumps that on
+ * every position tick (~1/s) as well as every poll whenever the route's list
+ * is empty, so one empty response used to push it past six and flash "No live
+ * bus data — tracking by GPS". It stays as telemetry (the ride-watch daemon
+ * reads it off UPDATE_VEHICLE_MATCH); nothing on screen reads it.
  */
 export const NO_LIVE_VEHICLE_POLLS = 6
 

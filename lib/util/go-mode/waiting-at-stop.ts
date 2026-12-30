@@ -279,3 +279,69 @@ export function waitingBusStatus({
   }
   return { distanceM, label, passed, stopsAway }
 }
+
+/**
+ * The last time the phone held a positioned record for a trip's own bus —
+ * what tells the platform card "seen earlier this trip" from "never seen"
+ * (backlog 80.2).
+ *
+ * 2026-12-22 12:15:15, ride `mxyzc53q-w0czax`: the waiting card mounted with
+ * the Orange Line's bus 8228 last recorded at feed time 12:12:05 (190 s old,
+ * past VEHICLE_RECORD_STALE_SEC), and the four polls that should have
+ * refreshed it came back empty — production OTP had a failed Metro fetch. So
+ * waitingBusStatus was null and the card said "Bus not broadcasting yet" for a
+ * bus it had seen broadcasting 3 min earlier, beside a live board time (the
+ * time comes from a different feed, the stop's predictions). Rider: "How is
+ * bus time live if it's not broadcasting?". The rider's ruling (cycle 41
+ * Q1 = B): a bus seen earlier this trip whose record has gone stale gets NO
+ * bus line — nothing about the bus until it shows up again; "not
+ * broadcasting yet" is only for a trip never seen.
+ *
+ * Module level, not component state: the card's own `useRef` carry died on
+ * every remount (the leg change remounts it), and the route's list empties
+ * once the reducer's 25.4 carry runs out, so neither can remember a sighting.
+ * Keyed by GTFS trip id, which repeats on every service day — a sighting
+ * older than TRIP_SIGHTING_MEMORY_MS belongs to another day's run of the trip
+ * and is forgotten. A record without a usable position (Metro publishes 0,0
+ * shells for a block's later trips) is not a sighting.
+ */
+export const TRIP_SIGHTING_MEMORY_MS = 6 * 60 * 60 * 1000
+
+export interface TripSighting {
+  /** When the phone held the record, on the tick's clock (goModeNowMs). */
+  atMs: number
+  record: VehiclePosition
+}
+
+const tripSightings = new Map<string, TripSighting>()
+
+export function noteTripSighting(
+  tripId: string | null | undefined,
+  record: VehiclePosition | null | undefined,
+  nowMs: number
+): void {
+  if (!tripId || !record || record.tripId !== tripId) return
+  if (!hasUsablePosition(record)) return
+  tripSightings.set(tripId, { atMs: nowMs, record })
+  // Bounded: drop other days' runs as new trips are noted.
+  tripSightings.forEach((s, id) => {
+    if (nowMs - s.atMs > TRIP_SIGHTING_MEMORY_MS) tripSightings.delete(id)
+  })
+}
+
+export function lastTripSighting(
+  tripId: string | null | undefined,
+  nowMs: number
+): TripSighting | null {
+  if (!tripId) return null
+  const s = tripSightings.get(tripId)
+  if (!s) return null
+  // A clock that runs backwards (a replay rewound) has no sighting "yet".
+  if (nowMs < s.atMs || nowMs - s.atMs > TRIP_SIGHTING_MEMORY_MS) return null
+  return s
+}
+
+/** Tests only: each case starts with no trip seen. */
+export function resetTripSightings(): void {
+  tripSightings.clear()
+}
