@@ -9,10 +9,14 @@ import TransitProgress from '../../../lib/components/go-mode/TransitProgress'
  * The status line under the route name. On the 2026-07-22 ride the rider was
  * on MVTA route 465, whose vehicle positions OTP wasn't ingesting, so the
  * header promised "Locating your bus..." for the entire trip. Once a route has
- * gone NO_LIVE_VEHICLE_POLLS polls with no vehicles, say so instead.
+ * gone NO_LIVE_VEHICLE_POLLS empty vehicle responses, say so instead. The
+ * count is the route's per-response one (transitIndex.routes[id]
+ * .emptyVehiclePolls, 27.2), never the matcher's per-tick
+ * vehicleMatch.emptyPolls — which these cases set sky-high to prove it.
  */
 const LEG = {
   mode: 'BUS',
+  route: { id: '2:465' },
   routeShortName: '465',
   // Already departed — the pre-departure branch has its own message.
   startTime: 1000,
@@ -20,11 +24,15 @@ const LEG = {
 }
 const PROGRESS = { stopsRemaining: 4 }
 
-function renderWith(emptyPolls, match = null, progress = PROGRESS) {
+function renderWith(emptyVehiclePolls, match = null, progress = PROGRESS) {
   const state = getMockInitialState()
   state.otp.goMode = {
     ...(state.otp.goMode || {}),
-    vehicleMatch: { consecutiveMatches: 0, emptyPolls, match }
+    vehicleMatch: { consecutiveMatches: 0, emptyPolls: 999, match }
+  }
+  state.otp.transitIndex = {
+    ...(state.otp.transitIndex || {}),
+    routes: { '2:465': { emptyVehiclePolls, vehicles: [] } }
   }
   return mockWithProvider(
     TransitProgress,
