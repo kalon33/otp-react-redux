@@ -10,7 +10,9 @@ import type { Itinerary, LatLngArray, Leg } from '@opentripplanner/types'
 import {
   ABOARD_CHECK_MAX_CONCURRENT,
   ABOARD_CHECK_SETTLE_MS,
+  aboardLegEndsAtRider,
   builtAlightStop,
+  dropStopsUnderfoot,
   findStopTimeIndex,
   getDownstreamStops,
   hasLiveArrival,
@@ -18,6 +20,7 @@ import {
   markStaleLegTimes,
   mergeLiveTimePoint,
   ONBOARD_CANDIDATE_SETTLE_MS,
+  onboardBoardIndex,
   onwardRouteOfItinerary,
   paceCandidatePlans,
   pickSameRouteAlight,
@@ -62,6 +65,7 @@ import {
   vehicleReachedBoardStop
 } from '../util/go-mode/riding'
 import {
+  ONBOARD_CONFIRM_FIX_MAX_AGE_MS,
   onboardConfirmRecheck,
   pickRecheckedAlight,
   recheckChangedTrip
@@ -181,7 +185,6 @@ import {
 import {
   extractItineraryTimedPoints,
   findClosestPolylineIndex,
-  haversineDistance,
   sliceTripGeometryForLeg
 } from '../util/go-mode/geometry'
 import {
@@ -6294,11 +6297,12 @@ function aboardWindowFor(
   why: ReturnType<typeof aboardCheckWindow>
 } {
   const stopTimes = trip?.stopTimes || []
-  const coords = ctx.lastPosition?.coords
   const downstream = getDownstreamStops(
     trip,
     vehicle,
-    coords ? { lat: coords.latitude, lon: coords.longitude } : null,
+    // With its accuracy and age, so only a sharp, current fix can overrule
+    // the feed's next stop (77.1).
+    anchorFixOf(ctx.lastPosition),
     ctx.to,
     ctx.nowMs
   )
@@ -7708,6 +7712,18 @@ function goStraightToPlannedStop(planned: Itinerary) {
       getCurrentTime().getTime()
     )
     if (!alight) return false
+    // 77.1: the plan's stop by the clock is still ahead, but the rider is at
+    // it or past it — the list, not a trip that ends where it starts.
+    if (
+      alightIsUnderOrBehindRider(
+        trip,
+        vehicle,
+        alight,
+        goMode.tracking?.lastPosition || null
+      )
+    ) {
+      return false
+    }
     const legs: any[] = planned.legs || []
     const spliced = buildOnboardItinerary(
       trip,
@@ -8172,12 +8188,7 @@ function optimizeAlightFromTrip(options: {
     const lastPosition = goMode?.tracking?.lastPosition
 
     const { homeTimezone } = state.otp.config
-    const userPos = lastPosition
-      ? {
-          lat: lastPosition.coords.latitude,
-          lon: lastPosition.coords.longitude
-        }
-      : null
+    const userPos = anchorFixOf(lastPosition)
     // Wall clock on purpose, NOT getCurrentTime(). During a GPS simulation the
     // sim clock starts at the itinerary's start and advances by SCHEDULE deltas
     // while playback scales wall time by up to 25x, so it runs ahead of real
@@ -8190,12 +8201,17 @@ function optimizeAlightFromTrip(options: {
 
     const stops: OnboardStop[] = options.stops || []
     const nextPlace = stops[0] ?? to
-    const downstream = getDownstreamStops(
-      trip,
-      vehicle,
-      userPos,
-      { lat: nextPlace.lat, lon: nextPlace.lon },
-      nowMs
+    // 77.1: never offer the stop the rider is standing at — the trip built to
+    // it ends where it starts (2026-12-09, 98th & Humboldt).
+    const downstream = dropStopsUnderfoot(
+      getDownstreamStops(
+        trip,
+        vehicle,
+        userPos,
+        { lat: nextPlace.lat, lon: nextPlace.lon },
+        nowMs
+      ),
+      userPos
     )
     const sampled = selectCandidateStops(downstream, 5)
     const alsoAsk = new Set(options.alsoAskStopIds || [])
@@ -8549,6 +8565,48 @@ function optimizeAlightFromTrip(options: {
 }
 
 /**
+ * The rider's fix as the onboard anchor reads it (77.1): position and
+ * accuracy, and a fix older than ONBOARD_CONFIRM_FIX_MAX_AGE_MS (by the tick's
+ * clock) counts as unboundedly coarse — it still names the nearest stop, but
+ * never overrules the feed or rules a stop out.
+ */
+function anchorFixOf(
+  lastPosition: any
+): { accuracy: number | null; lat: number; lon: number } | null {
+  const c = lastPosition?.coords
+  if (c?.latitude == null || c?.longitude == null) return null
+  const ts = lastPosition?.timestamp
+  const old =
+    typeof ts === 'number' &&
+    Number.isFinite(ts) &&
+    getCurrentTime().getTime() - ts > ONBOARD_CONFIRM_FIX_MAX_AGE_MS
+  return {
+    accuracy: old ? Infinity : c.accuracy ?? null,
+    lat: c.latitude,
+    lon: c.longitude
+  }
+}
+
+/**
+ * Would the aboard leg to this option end at or behind the rider (77.1)?
+ * aboardLegEndsAtRider on the rider's current fix.
+ */
+function alightIsUnderOrBehindRider(
+  trip: any,
+  vehicle: any,
+  option: { stopId?: string | null; stopName?: string | null } | null,
+  lastPosition: any
+): boolean {
+  if (!option) return false
+  return aboardLegEndsAtRider(
+    trip,
+    vehicle?.nextStopId,
+    option,
+    anchorFixOf(lastPosition)
+  )
+}
+
+/**
  * Build a Go Mode itinerary that keeps the rider on their current bus to the
  * chosen alight stop, then continues with the onward plan. The bus leg is
  * synthesized from the trip schedule (geometry sliced between boarding and
@@ -8576,27 +8634,14 @@ export function buildOnboardItinerary(
   const stopTimes = trip.stopTimes || []
   const onward = best.itinerary
 
-  // Boarding stop: the bus's next stop, else the stop nearest the rider.
-  let boardIdx = 0
-  if (vehicle?.nextStopId) {
-    const i = stopTimes.findIndex(
-      (st: any) => st.stop?.id === vehicle.nextStopId
-    )
-    if (i >= 0) boardIdx = i
-  } else if (lastPosition) {
-    let bestDist = Infinity
-    stopTimes.forEach((st: any, i: number) => {
-      if (st.stop?.lat == null || st.stop?.lon == null) return
-      const d = haversineDistance(
-        [lastPosition.coords.latitude, lastPosition.coords.longitude],
-        [st.stop.lat, st.stop.lon]
-      )
-      if (d < bestDist) {
-        bestDist = d
-        boardIdx = i
-      }
-    })
-  }
+  // Boarding stop: the bus's next stop, else the stop nearest the rider. A
+  // sharp fix already past the feed's next stop overrules it (77.1: on
+  // 2026-12-09 a 52 s-old frame's James Circle, 228 m behind the rider).
+  let boardIdx = onboardBoardIndex(
+    trip,
+    vehicle?.nextStopId,
+    anchorFixOf(lastPosition)
+  )
 
   // Same id-then-name resolution liveStopArrival used to produce
   // best.busArrivalEpoch. When the two disagreed — a twin-feed stop id that
@@ -8622,6 +8667,15 @@ export function buildOnboardItinerary(
   // alightIdx === boardIdx with a 4.4 km roll-back of their own, with the same
   // provenance (no live vehicle, nearest-stop board) and the same absent
   // realtime departures. A guard here cannot tell them apart.
+  //
+  // 77.1 (2026-12-09): with a sharp fix it can, and the callers that choose
+  // the stop do — aboardLegEndsAtRider says when this roll-back would build a
+  // leg ending at or behind the rider, and the Confirm, its re-check and the
+  // aboard re-plan refuse that stop rather than build it. The board index
+  // above is already the rider's (a fix past the feed's next stop overrules
+  // it), so what still reaches here is the approach to the bus's very next
+  // stop — the case this roll-back was written for — or a caller without a
+  // fix.
   if (alightIdx <= boardIdx) {
     boardIdx = Math.max(0, alightIdx - 1)
   }
@@ -9126,12 +9180,24 @@ export function confirmOnboardAlightStop(
       resultAtMs: onboard?.resultAtMs ?? null,
       trip
     })
+    // 77.1: a get-off where the rider is standing, or just behind them inside
+    // the 50 m 'passed' line, is passed too — the trip built to it ends where
+    // it starts. Measured on the stop the built leg really ends at.
+    const underfoot =
+      measured.reason !== 'passed' &&
+      alightIsUnderOrBehindRider(
+        trip,
+        vehicle,
+        builtAlightStop(itinerary, trip?.id ?? null) ?? best,
+        lastPosition
+      )
     // A skipped stop outranks a stale list and loses to a passed alight stop
     // — 'passed' is the one that filters the chosen stop out of the answer.
-    const check: OnboardConfirmCheck =
-      opts.stopsChanged && measured.reason !== 'passed'
-        ? { ...measured, reason: 'stops' }
-        : measured
+    const check: OnboardConfirmCheck = underfoot
+      ? { ...measured, reason: 'passed' }
+      : opts.stopsChanged && measured.reason !== 'passed'
+      ? { ...measured, reason: 'stops' }
+      : measured
     if (!check.reason) {
       commitOnboardItinerary(dispatch, getState, trip, vehicle, itinerary)
       return
@@ -9230,14 +9296,23 @@ function recheckOnboardConfirm(input: {
     // the optimizer fell back to the old anchor).
     const behind =
       check.reason === 'passed' ? chosen?.alightStopId ?? chosen?.stopId : null
-    const pick = pickRecheckedAlight(
-      behind
-        ? (ranked || []).filter(
-            (o: any) => (o.alightStopId ?? o.stopId) !== behind
-          )
-        : ranked,
-      chosen
+    // 77.1: nor is the stop the rider is standing at — 2026-12-09's re-check
+    // took 98th & Humboldt, 5 m from the rider, as "the first stop ahead".
+    const here = getState().otp?.goMode?.tracking?.lastPosition || null
+    const ahead = (ranked || []).filter(
+      (o: any) =>
+        (!behind || (o.alightStopId ?? o.stopId) !== behind) &&
+        !alightIsUnderOrBehindRider(
+          trip,
+          anchored,
+          {
+            stopId: o.alightStopId ?? o.stopId,
+            stopName: o.alightStopName ?? o.stopName
+          },
+          here
+        )
     )
+    const pick = pickRecheckedAlight(ahead, chosen)
     if (!pick) {
       // A skipped stop (63.1) is the same: the rider's choice went through
       // it, so it is not theirs to start — the list again, without the stop.
@@ -9293,6 +9368,16 @@ function recheckOnboardConfirm(input: {
  * fresh; otherwise buildOnboardItinerary falls back to nearest-stop boarding —
  * acceptable. Shared by the aboard re-plan and the aboard faster-route offer's
  * check and Switch (56.1 B4), so the two splice the same bus the same way.
+ *
+ * A fresh record is not a current one (77.1): VEHICLE_RECORD_STALE_SEC is two
+ * minutes and a bus covers several stops in that. On 2026-12-09 both of the
+ * rider's "this is my bus" re-plans (12:14:24, 12:14:37) took a 47 s-old
+ * frame's next stop, 348 m behind the phone, and built a 546 leg the rider was
+ * already at the end of. The context still reports the feed as it stands; its
+ * consumers read it against the rider's fix — the optimizer's anchor
+ * (riderAnchorIndex), the builder's board stop (onboardBoardIndex) — and
+ * replanFromAboard refuses a stop the leg would end at or behind the rider
+ * (aboardLegEndsAtRider).
  */
 function aboardVehicleContext(state: any, riding: RidingState, tripId: string) {
   const match: any = state.otp?.goMode?.vehicleMatch?.match
@@ -9620,11 +9705,22 @@ export function replanFromAboard(
             )
           : null
       // A picked bus on another route can serve the plan's stop BEHIND the
-      // rider (51.1); only a stop still ahead is somewhere to get off.
+      // rider (51.1); only a stop still ahead is somewhere to get off. By the
+      // clock for a picked bus — and by the rider's own fix for any (77.1):
+      // a planned stop the rider is standing at, or past, is not one either.
       const plannedArrival =
-        riderPicked &&
         plannedArrivalAny &&
-        plannedArrivalAny.epoch <= getCurrentTime().getTime()
+        ((riderPicked &&
+          plannedArrivalAny.epoch <= getCurrentTime().getTime()) ||
+          alightIsUnderOrBehindRider(
+            trip,
+            vehicle,
+            {
+              stopId: plannedAlightStopId,
+              stopName: ridingLegForAlight?.to?.name ?? null
+            },
+            getState().otp?.goMode?.tracking?.lastPosition || null
+          ))
           ? null
           : plannedArrivalAny
       let best: any = null
@@ -9756,6 +9852,24 @@ export function replanFromAboard(
         // boarded trip does not reach it): settle the attempt and leave the
         // trip alone rather than swapping them onto a line they didn't pick.
         // 'none' stays retryable under the caller's attempt caps.
+        dispatch(setRerouteResult(null))
+        return
+      }
+      // 77.1: never a splice whose bus leg ends at or behind the rider — the
+      // roll-back would build it and the tick would read it as done on its
+      // first pass (2026-12-09 12:14:24: "off at Fremont" with the phone
+      // already 34 m past Fremont, 100 %, "Board 539" five seconds later).
+      if (
+        alightIsUnderOrBehindRider(
+          trip,
+          vehicle,
+          {
+            stopId: best.alightStopId ?? best.stopId,
+            stopName: best.alightStopName ?? best.stopName ?? null
+          },
+          getState().otp?.goMode?.tracking?.lastPosition || null
+        )
+      ) {
         dispatch(setRerouteResult(null))
         return
       }

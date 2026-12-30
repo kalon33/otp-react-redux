@@ -476,16 +476,20 @@ describe('75.8: the onboard anchor is the next stop AHEAD, never the one just pa
       expect(anchor(withoutShape, 4050)).toBe('s8')
     })
 
-    it('a reported nextStopId still wins over the fix', () => {
-      expect(
-        getDownstreamStops(
-          withShape,
-          { nextStopId: 's5' },
-          at(2700),
-          north,
-          NOW
-        )[0].stop.id
-      ).toBe('s5')
+    // 77.1 (2026-12-09) changed this one: the feed's nextStopId wins over a
+    // fix SHORT of it or at it, and a sharp fix on the shape PAST it by more
+    // than ANCHOR_PAST_STOP_M overrules it — a 52 s-old frame named a stop
+    // 228 m behind the rider. Until then a reported nextStopId always won.
+    it('a reported nextStopId wins over a fix short of it or at it, not one past it', () => {
+      const first = (trip: any, next: string, pos: any) =>
+        getDownstreamStops(trip, { nextStopId: next }, pos, north, NOW)[0].stop
+          .id
+      expect(first(withShape, 's6', at(2700))).toBe('s6') // approaching s6
+      expect(first(withShape, 's5', at(2510))).toBe('s5') // at s5 (10 m past)
+      expect(first(withShape, 's5', at(2700))).toBe('s6') // 200 m past s5
+      // A coarse fix cannot say it, and without the shape nothing is measured.
+      expect(first(withShape, 's5', { ...at(2700), accuracy: 80 })).toBe('s5')
+      expect(first(withoutShape, 's5', at(2700))).toBe('s5')
     })
   })
 })

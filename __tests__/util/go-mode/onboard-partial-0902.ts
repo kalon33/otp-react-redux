@@ -88,7 +88,11 @@ describe('onboard partial answers (6.37, 2026-09-02)', () => {
       },
       tracking: {
         ...initial.tracking,
-        lastPosition: { coords: { latitude: 44.86, longitude: -93.28 } }
+        // ~110 m short of s1, the bus's next stop. Not AT it: since 77.1 the
+        // stop under the rider's feet is never offered, which would change
+        // the candidate set this suite's counts (and the result cache they
+        // share across tests) were written around.
+        lastPosition: { coords: { latitude: 44.859, longitude: -93.28 } }
       }
     }
     const actions: any[] = []
