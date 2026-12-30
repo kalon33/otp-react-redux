@@ -1,4 +1,5 @@
 import {
+  advanceToLeg,
   endGoMode,
   handlePositionUpdate,
   startGoModeTracking
@@ -444,6 +445,11 @@ describe('38.2 — the timer does not outlive the trip', () => {
     const armed = intervals.live()
     expect(armed.length).toBe(1)
     const dest = f.itinerary.legs[f.itinerary.legs.length - 1].to
+    // The ride to the door: the trip on its last leg, as after riding the
+    // bus. Since 77.2 one fix at the door no longer steps the trip over the
+    // bus leg nobody rode. advanceToLeg leaves the live board timer alone.
+    store.run(advanceToLeg(f.itinerary.legs.length - 1))
+    expect(intervals.live()).toContain(armed[0])
     store.run(
       handlePositionUpdate(
         toPosition({

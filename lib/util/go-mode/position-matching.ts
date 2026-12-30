@@ -1059,6 +1059,27 @@ export const TRANSIT_BOARD_ACCESS_DONE = 0.95
  */
 export const TRANSIT_BOARD_PAST_STOP_M = 150
 
+/**
+ * How close to the stop a ridden transit leg ends at the rider must be before
+ * the trip may move past that leg while its bus is still matched (backlog
+ * 77.2a, the riding-leg hold in `shouldTransitionToNextLeg`).
+ *
+ * Measured, not chosen: every go-mode replay fixture was swept on main
+ * (ad583a173) for the transitions that left a transit leg while the riding
+ * fact named that leg and its bus was still `high`/`confirmed`. The 37
+ * ordinary ones — a rider stepping off at their stop — sat 0-88 m from the
+ * alight stop (a cluster at 71-76 m where an Orange Line platform node sits
+ * off the street the next leg starts on). The five that were not sat 237 m
+ * and more out, every one with the rider still moving at bus speed or on a
+ * bogus fix: 2026-12-09 12:14:16 (237 m, 14.6 m/s) and 12:35:39 (437 m),
+ * 2026-08-31 22:35:57 (263 m), 2026-09-15 15:19:05 (264 m) and 2026-09-30
+ * 21:26:25 (793 m, a fix 760 m off the rider's track). 150 m sits between
+ * the two with room on both sides, and is the figure the board-side
+ * TRANSIT_BOARD_PAST_STOP_M already uses. At Mall of America the 539 stops
+ * 115 m from Gate H, and that is inside it.
+ */
+export const RIDDEN_LEG_GET_OFF_ZONE_M = 150
+
 export type TransitionGate = {
   /**
    * Progress (0-1) along the leg the trip has actually reached, i.e. the
@@ -1069,11 +1090,38 @@ export type TransitionGate = {
   boardEpoch?: number | null
   /** True when the riding state already places the rider on the target leg. */
   isRiding?: boolean
+  /**
+   * The itinerary's legs, for the legs a transition would leave or skip
+   * (77.2). Absent: the riding-leg hold and the unridden-leg rule are off and
+   * the gate behaves exactly as before they existed.
+   */
+  legs?: Leg[] | null
   nowMs?: number
+  /**
+   * Transit legs the rider is known to have ridden on this plan even though
+   * the riding fact no longer names them — a fact the tick cleared, an early
+   * alight, a recorded alight. For the unridden-leg rule only.
+   */
+  riddenLegIndexes?: number[] | null
   /** The rider's own fix, for the distance to the boarding stop. */
   riderPosition?: LatLngArray | null
   /** Reported ground speed at that fix, m/s. Null when the platform gave none. */
   riderSpeedMps?: number | null
+  /**
+   * The transit leg the riding fact NAMES (riding.ts `ridingTransitLegIndex`,
+   * resolved by trip), or -1 / null when there is no fact.
+   */
+  ridingLegIndex?: number | null
+  /**
+   * The bus the riding fact names is still matched to the rider
+   * (vehicle-company.ts `ridingVehicleStillMatched`).
+   */
+  ridingVehicleMatched?: boolean
+  /**
+   * The bus the riding fact names has gone past that leg's alight stop
+   * (riding.ts `vehiclePassedLegEnd`).
+   */
+  ridingVehiclePassedAlight?: boolean
   /** The leg the match wants to move to — itinerary.legs[match.legIndex]. */
   targetLeg?: Leg
 }
@@ -1139,6 +1187,78 @@ function hasReachedBoardingStop(
     riderSpeedMps > TRANSIT_BOARD_ARRIVED_MAX_SPEED_MPS
   )
 }
+/**
+ * The riding-leg hold (backlog 77.2a): is the rider still being carried along
+ * a transit leg the transition would leave behind?
+ *
+ * Only positive evidence holds — a riding fact on a transit leg at or after
+ * the one the trip has reached and before the one the match nominates, its
+ * bus still matched and not yet past the alight stop, and the rider's own fix
+ * measurably outside the get-off zone of that stop. Anything missing reads as
+ * "nothing to say" and leaves the older gates to decide.
+ */
+function ridingLegHolds(
+  match: RouteMatchResult,
+  currentLegIndex: number,
+  gate: TransitionGate
+): boolean {
+  const {
+    legs,
+    riderPosition,
+    ridingLegIndex,
+    ridingVehicleMatched,
+    ridingVehiclePassedAlight
+  } = gate
+  if (!legs || ridingLegIndex == null || ridingLegIndex < 0) return false
+  if (ridingLegIndex < currentLegIndex || ridingLegIndex >= match.legIndex) {
+    return false
+  }
+  if (!ridingVehicleMatched || ridingVehiclePassedAlight) return false
+  const ridden: any = legs[ridingLegIndex]
+  if (!ridden || !legIsTransit(ridden)) return false
+  const stop: any = ridden.to
+  if (
+    !riderPosition ||
+    stop?.lat == null ||
+    stop?.lon == null ||
+    !Number.isFinite(Number(stop.lat)) ||
+    !Number.isFinite(Number(stop.lon))
+  ) {
+    return false
+  }
+  return (
+    calculateDistance(
+      riderPosition[0],
+      riderPosition[1],
+      Number(stop.lat),
+      Number(stop.lon)
+    ) > RIDDEN_LEG_GET_OFF_ZONE_M
+  )
+}
+
+/**
+ * Does the transition skip a transit leg the rider never rode (backlog 77.2,
+ * 51.1's leg-jump half)? Every leg strictly between the one the trip has
+ * reached and the one the match nominates. The leg the riding fact names
+ * counts as ridden, and so does any leg in `riddenLegIndexes` — a bus the
+ * rider rode and left while the trip itself lagged behind them.
+ */
+function skipsUnriddenTransitLeg(
+  match: RouteMatchResult,
+  currentLegIndex: number,
+  gate: TransitionGate
+): boolean {
+  const { legs, riddenLegIndexes, ridingLegIndex } = gate
+  if (!legs) return false
+  for (let i = currentLegIndex + 1; i < match.legIndex; i++) {
+    const leg = legs[i]
+    if (!leg || !legIsTransit(leg) || i === ridingLegIndex) continue
+    if (riddenLegIndexes?.includes(i)) continue
+    return true
+  }
+  return false
+}
+
 export function shouldTransitionToNextLeg(
   match: RouteMatchResult,
   currentLegIndex: number,
@@ -1149,9 +1269,24 @@ export function shouldTransitionToNextLeg(
 
   const { boardEpoch, isRiding, nowMs, targetLeg } = gate
 
+  // Still on the bus: a rider being carried along a transit leg, its bus
+  // still matched, is not moved past that leg until they reach its get-off
+  // stop or the bus goes past it (77.2a). Asked FIRST, because a later leg
+  // that happens to lie beside the bus's road — the Blue Line where the 539
+  // crosses it on 82nd St, 2026-12-09 12:35:39 — says nothing about the rider
+  // having left the bus. The fact on the leg being left is the stronger one.
+  if (ridingLegHolds(match, currentLegIndex, gate)) return false
+
   // Aboard is aboard: the riding state is the stronger fact and outranks the
   // clock, which is what lets a rider who caught an earlier run move on.
   if (isRiding) return true
+
+  // Never step over a bus or train the rider did not ride on position alone
+  // (77.2 / 51.1). On 2026-10-13 at 09:55:41 the trip went from the bike leg
+  // to Gate C straight to the closing bike leg — past the 539 leg nobody rode —
+  // because the rider's unplanned 546 ran down the street that leg starts on.
+  // A riding fact on the target leg (above) is the evidence that may do it.
+  if (skipsUnriddenTransitLeg(match, currentLegIndex, gate)) return false
 
   // Callers that supply no clock or no leg keep the old index-order behaviour.
   if (!targetLeg || nowMs == null) return true

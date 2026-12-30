@@ -61,6 +61,7 @@ import {
   trackAccessBoard,
   trackBoardStopDwell,
   trackEarlyAlight,
+  vehiclePassedLegEnd,
   vehiclePassedRiderStop,
   vehicleReachedBoardStop
 } from '../util/go-mode/riding'
@@ -201,6 +202,7 @@ import { createTripSession } from '../util/go-mode/trip-session'
 import {
   pushRiderFix,
   ridingHeldByVehicle,
+  ridingVehicleStillMatched,
   trackRidingCompany
 } from '../util/go-mode/vehicle-company'
 import {
@@ -11075,6 +11077,48 @@ function accessProgressOf(goMode: any, transitionedLegIndex: number) {
   return Number.isFinite(progress) ? progress : null
 }
 
+/**
+ * The riding fact as the leg transition reads it (backlog 77.2): which
+ * transit leg it names, whether that leg's bus is still matched to the rider,
+ * and whether the bus has gone past the leg's alight stop. Read once per tick
+ * from the tick's own `goMode` snapshot — before advanceToLeg can clear the
+ * fact — so BOTH gate calls in handlePositionUpdate see the same answer.
+ * `session.vehicleCompany` is last tick's company record, which is the newest
+ * judgement there is at that point of the tick.
+ */
+function ridingLegGateOf(goMode: any, legs: any[]) {
+  const riding = goMode?.riding ?? null
+  const ridingLegIndex = ridingTransitLegIndex(legs, riding)
+  // Buses the rider rode and has since left, by trip — a fact the tick
+  // cleared, an early alight, a recorded alight. Legs the trip has not
+  // reached can still be among them when the trip lagged behind the rider.
+  const riddenLegIndexes = [
+    session.clearedRiding?.tripId,
+    goMode?.earlyAlight?.tripId,
+    goMode?.alightedFrom?.tripId
+  ]
+    .filter((tripId): tripId is string => !!tripId)
+    .map((tripId) =>
+      legs.findIndex(
+        (l: any) => l?.transitLeg && tripIdsMatch(legTripId(l), tripId)
+      )
+    )
+    .filter((i) => i >= 0)
+  if (ridingLegIndex < 0) return { legs, riddenLegIndexes, ridingLegIndex }
+  const match = goMode?.vehicleMatch?.match ?? null
+  return {
+    legs,
+    riddenLegIndexes,
+    ridingLegIndex,
+    ridingVehicleMatched: ridingVehicleStillMatched({
+      company: session.vehicleCompany,
+      match,
+      riding
+    }),
+    ridingVehiclePassedAlight: vehiclePassedLegEnd(match, legs[ridingLegIndex])
+  }
+}
+
 export function handlePositionUpdate(position: GeolocationPosition) {
   return function (dispatch: any, getState: any) {
     // 75.1: a fix with no usable coordinates is not a position. Every source
@@ -11227,9 +11271,11 @@ export function handlePositionUpdate(position: GeolocationPosition) {
     // nothing shut, it only declines to act early. `advanceToLeg` below then
     // sees an accepted match, unchanged.
     const transitionedLegIndex = session.lastTransitionedLegIndex ?? 0
+    const ridingLegGate = ridingLegGateOf(goMode, itinerary.legs)
     if (
       routeMatch.legIndex > transitionedLegIndex &&
       !shouldTransitionToNextLeg(routeMatch, transitionedLegIndex, {
+        ...ridingLegGate,
         // Last tick's stored match, and only while it still speaks about the
         // leg the trip has actually reached: that is the access-leg progress
         // the arrival term judges. Read from the tick's own `goMode`
@@ -11417,6 +11463,7 @@ export function handlePositionUpdate(position: GeolocationPosition) {
     if (
       !alreadyArrived &&
       shouldTransitionToNextLeg(routeMatch, previousLegIndex, {
+        ...ridingLegGate,
         accessLegProgress: accessProgressOf(goMode, previousLegIndex),
         boardEpoch: goMode.liveLegTimes?.[routeMatch.legIndex]?.boardEpoch,
         isRiding: riding?.legIndex === routeMatch.legIndex,

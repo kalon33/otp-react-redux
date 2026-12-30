@@ -5,15 +5,16 @@ import FakeTimers from '@sinonjs/fake-timers'
 
 import '../../test-utils/mock-window-url'
 import {
-  clearGoModeSession,
-  loadGoModeSession,
-  saveGoModeSession
-} from '../../../lib/util/go-mode/session-persistence'
-import {
+  advanceToLeg,
   endGoMode,
   handlePositionUpdate,
   resumeGoModeTrip
 } from '../../../lib/actions/go-mode'
+import {
+  clearGoModeSession,
+  loadGoModeSession,
+  saveGoModeSession
+} from '../../../lib/util/go-mode/session-persistence'
 import goMode from '../../../lib/reducers/go-mode'
 
 jest.mock('../../../lib/actions/apiV2', () => ({
@@ -86,6 +87,14 @@ jest.setTimeout(120000)
 const initial = goMode(undefined, { type: '@@INIT' })
 
 const ARRIVAL_TICK_MS = Date.parse('2026-10-19T22:49:06Z')
+/**
+ * The first fix the matcher puts on the closing bike leg (the rider off the
+ * 465). This harness drops nested thunks, so `advanceToLeg` never runs from
+ * the tick and the trip's session would stay on leg 0 for the whole ride;
+ * since 77.2 the gate will not step from there over the bus leg on position
+ * alone, so the replay moves the session on itself, at this moment.
+ */
+const LAST_LEG_MS = Date.parse('2026-10-19T22:42:39Z')
 const FIRST_INSIDE_75_MS = ARRIVAL_TICK_MS
 const DWELL_MS = 60_000
 
@@ -145,9 +154,14 @@ describeRide(
 
     /** Replay the recording up to and including `untilMs`. */
     const replayUntil = (untilMs: number) => {
+      let onLastLeg = false
       for (const g of track) {
         if (g.tMs > untilMs) break
         clock.setSystemTime(g.tMs)
+        if (!onLastLeg && g.tMs >= LAST_LEG_MS) {
+          store.run(advanceToLeg((fixture as any).itinerary.legs.length - 1))
+          onLastLeg = true
+        }
         store.run(handlePositionUpdate(posOf(g)))
       }
     }
