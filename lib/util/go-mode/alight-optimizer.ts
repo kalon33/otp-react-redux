@@ -1203,6 +1203,15 @@ export interface AlightOption {
 const TIE_MS = 180000
 
 /**
+ * "Getting off for a change" (77.4): inside the tie bucket, two options that
+ * catch the SAME onward vehicle are told apart by spare time at the change. An
+ * option whose spare time is at least this much below the group's best is
+ * demoted below the rest of the bucket (ahead of street metres, behind route
+ * and transfers). Inclusive: exactly two minutes counts.
+ */
+export const EARLIER_CHANGE_MIN_SLACK_MS = 120000
+
+/**
  * How far before the rider is off the bus an onward plan may depart and still
  * count as catchable. The same 60 s call as DEPARTURE_OVERDUE_GRACE_MS in
  * departure-anchor.ts, deliberately a separate constant — that one means "a
@@ -1329,6 +1338,49 @@ export function accessStreetMeters(itin: Itinerary): number {
 }
 
 /**
+ * Spare time at the change for an onward plan: when the first onward transit
+ * leg (one not on the rider's own trip) starts, minus when the rider can be at
+ * its boarding point — the bus's arrival at the alight stop (or the end of an
+ * own-trip leg the plan starts with) plus the durations of the street legs in
+ * between. OTP's street-leg start times are NOT used: it schedules them
+ * just-in-time, so they say nothing about how early the rider gets there.
+ * Null when it cannot be told: no onward leg, no trip id on it, a floored bus
+ * arrival (17.6), or a non-finite number.
+ */
+export function changeSlackMs(
+  option: {
+    arrivalIsFloor?: boolean
+    busArrivalEpoch: number
+    itinerary: Itinerary
+  },
+  boardedTripId?: string | null
+): number | null {
+  if (option.arrivalIsFloor) return null
+  let ref = Number(option.busArrivalEpoch)
+  if (!Number.isFinite(ref)) return null
+  for (const leg of (option.itinerary?.legs || []) as any[]) {
+    if (leg.transitLeg) {
+      const tripId = legTripId(leg)
+      if (boardedTripId && tripId === boardedTripId) {
+        const end = Number(leg.endTime)
+        if (Number.isFinite(end)) ref = Math.max(ref, end)
+        continue
+      }
+      if (!tripId) return null
+      const start = Number(leg.startTime)
+      if (!Number.isFinite(start)) return null
+      return start - ref
+    }
+    const dur = Number.isFinite(Number(leg.duration))
+      ? Number(leg.duration) * 1000
+      : Number(leg.endTime) - Number(leg.startTime)
+    if (!Number.isFinite(dur)) return null
+    ref += dur
+  }
+  return null
+}
+
+/**
  * Order two scored options against the best arrival in the list. Options that
  * arrive within TIE_MS of `bestArrival` form one bucket and sit above everything
  * later; inside the bucket the order is the rider's own route, then fewer
@@ -1361,10 +1413,44 @@ function compareAlightOptions(
     }
     const dT = (a.itinerary.transfers ?? 0) - (b.itinerary.transfers ?? 0)
     if (dT !== 0) return dT
+    const dS = Number(!!a.slackDemoted) - Number(!!b.slackDemoted)
+    if (dS !== 0) return dS
     const dW = accessStreetMeters(a.itinerary) - accessStreetMeters(b.itinerary)
     if (dW !== 0) return dW
   }
   return a.arrival - b.arrival
+}
+
+/**
+ * Flag, inside the tie bucket and per onward trip, the options with at least
+ * EARLIER_CHANGE_MIN_SLACK_MS less spare time than the group's best. A
+ * precomputed flag rather than a pairwise "2 min more" test, which is not
+ * transitive. Options with unknown slack are never flagged and never count.
+ */
+function markSlackDemoted(
+  scored: ScoredAlightOption[],
+  bestArrival: number,
+  boardedTripId?: string | null
+): void {
+  const groups = new Map<string, Array<[ScoredAlightOption, number]>>()
+  scored.forEach((o) => {
+    if (o.arrival - bestArrival > TIE_MS) return
+    const slack = changeSlackMs(o, boardedTripId)
+    if (slack === null) return
+    const leg = (o.itinerary.legs || []).find(
+      (l: any) =>
+        l.transitLeg && !(boardedTripId && legTripId(l) === boardedTripId)
+    )
+    const key = leg ? legTripId(leg) : null
+    if (!key) return
+    groups.set(key, [...(groups.get(key) || []), [o, slack]])
+  })
+  groups.forEach((members) => {
+    const best = Math.max(...members.map(([, s]) => s))
+    members.forEach(([o, s]) => {
+      if (best - s >= EARLIER_CHANGE_MIN_SLACK_MS) o.slackDemoted = true
+    })
+  })
 }
 
 /** A lightweight signature of an onward journey (mode + route + endpoints per
@@ -1414,7 +1500,11 @@ export function journeySignature(stopId: string, itinerary: Itinerary): string {
 }
 
 /** An option carrying the total arrival it was scored on. */
-export type ScoredAlightOption = AlightOption & { arrival: number }
+export type ScoredAlightOption = AlightOption & {
+  arrival: number
+  /** Set by rankAlightOptions (77.4); see EARLIER_CHANGE_MIN_SLACK_MS. */
+  slackDemoted?: boolean
+}
 
 /** The trip the rider is physically aboard, as the relay fold needs it. */
 export interface BoardedTrip {
@@ -1630,6 +1720,7 @@ export function rankAlightOptions(
   })
 
   const bestArrival = scored.reduce((m, o) => Math.min(m, o.arrival), Infinity)
+  markSlackDemoted(scored, bestArrival, boarded?.tripId)
   scored.sort((a, b) => compareAlightOptions(a, b, keepRouteId, bestArrival))
 
   // An onward plan that ends with a token bus hop does not get to sit above the
@@ -1670,7 +1761,10 @@ export function rankAlightOptions(
   // bucket; this only matters when keep-route options crowd it out.
   if (ranked.length >= limit && deduped.length > ranked.length) {
     const inBucket = deduped.filter((o) => o.arrival - bestArrival <= TIE_MS)
-    const least = inBucket.reduce<ScoredAlightOption | null>(
+    const pool = inBucket.some((o) => !o.slackDemoted)
+      ? inBucket.filter((o) => !o.slackDemoted)
+      : inBucket
+    const least = pool.reduce<ScoredAlightOption | null>(
       (m, o) =>
         !m || accessStreetMeters(o.itinerary) < accessStreetMeters(m.itinerary)
           ? o
