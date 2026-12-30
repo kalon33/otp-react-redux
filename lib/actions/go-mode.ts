@@ -8784,6 +8784,66 @@ function alightIsUnderOrBehindRider(
 }
 
 /**
+ * The rider's bus and the onward plan's first leg as ONE ride, when that leg is
+ * the same bus staying on past the chosen stop but its listed departure from
+ * there is already behind the clock (43.3). Null when it is anything else.
+ *
+ * The synthesized leg starts at now and legsAreOneRide wants its legs in start
+ * order, so a bus a few seconds late for the stop read as two rides: the row
+ * said "Off at I-35W & Lake St", and guidance — normalised again in beginGoMode
+ * after repairLegTimeInversions had put the legs in order — rode to 66th St
+ * (nightlies 2026-12-17, 2.9 s past; 12-23, 35.3 s past).
+ *
+ * The bus has not left a stop it is still approaching, so only that departure
+ * moves. The onward leg's own later times stand, its arrival above all; ours
+ * for the stop may be a mere schedule floor, so it is held to the first of
+ * them. An onward leg already over by now is stale, not a ride to join.
+ */
+function joinRideAlreadyDue(busLeg: any, next: any): any | null {
+  const now = Number(busLeg.startTime)
+  const nextEnd = Number(next?.endTime)
+  if (!(Number(next?.startTime) < now && nextEnd > now)) return null
+
+  const nextPlaces: any[] = next.intermediatePlaces || []
+  const firstAhead = Number(nextPlaces[0]?.arrivalTime ?? nextEnd)
+  const junction = Math.max(now, Math.min(Number(busLeg.endTime), firstAhead))
+  const clampPlaces = (places: any[], clamp: (t: number) => number) =>
+    places.map((p) => ({
+      ...p,
+      ...(p.arrivalTime != null
+        ? { arrivalTime: clamp(Number(p.arrivalTime)) }
+        : {}),
+      ...(p.departureTime != null
+        ? { departureTime: clamp(Number(p.departureTime)) }
+        : {})
+    }))
+
+  // The merge stays the judge of "same trip, same stop": handed the two in
+  // order, it either makes one leg of them or leaves both alone.
+  const merged = mergeAdjacentSameTripLegs([
+    {
+      ...busLeg,
+      endTime: junction,
+      intermediatePlaces: clampPlaces(busLeg.intermediatePlaces || [], (t) =>
+        Math.min(t, junction)
+      )
+    },
+    {
+      ...next,
+      ...(next.intermediatePlaces
+        ? {
+            intermediatePlaces: clampPlaces(nextPlaces, (t) =>
+              Math.max(t, junction)
+            )
+          }
+        : {}),
+      startTime: junction
+    }
+  ])
+  return merged.length === 1 ? merged[0] : null
+}
+
+/**
  * Build a Go Mode itinerary that keeps the rider on their current bus to the
  * chosen alight stop, then continues with the onward plan. The bus leg is
  * synthesized from the trip schedule (geometry sliced between boarding and
@@ -9065,9 +9125,13 @@ export function buildOnboardItinerary(
   // starting 11:46:50). `anchorGraftedTail` pulls the access legs back onto the
   // alight and leaves every timetable alone, so the slack reappears as the wait
   // at the stop that it always was.
+  const onwardLegs = onward.legs || []
+  const joined = joinRideAlreadyDue(busLeg, onwardLegs[0])
   const legs =
     anchorGraftedTail(
-      mergeAdjacentSameTripLegs([busLeg, ...(onward.legs || [])])
+      mergeAdjacentSameTripLegs(
+        joined ? [joined, ...onwardLegs.slice(1)] : [busLeg, ...onwardLegs]
+      )
     ) || []
   const transitLegCount = legs.filter((l: any) => l.transitLeg).length
 
@@ -9078,7 +9142,7 @@ export function buildOnboardItinerary(
   const tailEnd = Number(legs[legs.length - 1]?.endTime)
   const itineraryEnd = Math.max(
     Number.isFinite(tailEnd) ? tailEnd : Number(onward.endTime),
-    busLegEnd
+    joined ? Number(joined.endTime) : busLegEnd
   )
 
   // Repair here too, not only at beginGoMode. This return feeds the option
