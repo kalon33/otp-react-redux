@@ -4,6 +4,7 @@ import {
   handlePositionUpdate,
   startGoModeTracking
 } from '../../../lib/actions/go-mode'
+import { COARSE_FIX_HOLD_M } from '../../../lib/util/go-mode/transit-trust'
 import {
   LIVE_BOARD_FIX_GAP_MS,
   LIVE_BOARD_TIMER_MS,
@@ -337,9 +338,17 @@ describe('38.2 — the recorded wait, replayed through the real tick', () => {
     replay(after, thinned, T_END)
     const afterPolls = stopPollTimes()
 
-    // 10 fixes over 10 minutes: one poll per fix before; the timer triples it.
+    // 10 fixes over 10 minutes: one poll per fix the tick acts on before;
+    // the timer triples it. 17:07:16 (334 m) and 17:08:37 (342 m) are coarse
+    // fixes the tick holds (80.1, COARSE_FIX_HOLD_M), so they poll nothing
+    // themselves — the timer's half below is what covers them.
     expect(thinned.length).toBe(10)
-    expect(beforePolls.length).toBe(thinned.length)
+    const actedOn = thinned.filter(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (p: any) => !(p.accuracy > COARSE_FIX_HOLD_M)
+    )
+    expect(actedOn.length).toBe(8)
+    expect(beforePolls.length).toBe(actedOn.length)
     expect(Math.min(...gapsSec(beforePolls))).toBeGreaterThanOrEqual(59)
     expect(afterPolls.length).toBeGreaterThanOrEqual(26)
     expect(Math.max(...gapsSec(afterPolls))).toBeLessThanOrEqual(26)

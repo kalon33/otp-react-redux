@@ -168,6 +168,7 @@ import {
   findVehicleById,
   findVehicleForTrip,
   RIDER_AT_BOARD_STOP_M,
+  isCoarseFix,
   isVehicleRecordFresh,
   matchFollowsRoute,
   matchProvesAboard,
@@ -553,6 +554,21 @@ function noteRejectedFix(position: GeolocationPosition) {
     count: rejectedFixCount,
     latitude: String(c?.latitude),
     longitude: String(c?.longitude),
+    source: (position as TaggedPosition)?.source ?? null
+  })
+}
+
+// Fixes handlePositionUpdate stored but held the trip still on (80.1:
+// accuracy above COARSE_FIX_HOLD_M). Same cadence as noteRejectedFix, so a
+// Precise-Location-off phone's 1 Hz run of them costs one line a minute.
+let heldCoarseFixCount = 0
+
+function noteHeldCoarseFix(position: GeolocationPosition) {
+  heldCoarseFixCount += 1
+  if (heldCoarseFixCount !== 1 && heldCoarseFixCount % 60 !== 0) return
+  recordSessionEvent('position-held-coarse', {
+    accuracy: position.coords.accuracy,
+    count: heldCoarseFixCount,
     source: (position as TaggedPosition)?.source ?? null
   })
 }
@@ -11329,8 +11345,12 @@ export function handlePositionUpdate(position: GeolocationPosition) {
     lastFixAtMs = Date.now()
     nativeGpsRestartsSinceLastFix = 0
     // ...and for the live board timer, which stands aside while fixes flow.
-    // Not shared with lastFixAtMs: a watchdog restart resets that one.
-    session.lastPositionTickAt = Date.now()
+    // Not shared with lastFixAtMs: a watchdog restart resets that one. A
+    // held coarse fix (80.1, below) does not count: it is held before the
+    // tick's board poll, so the timer must keep the board moving through a
+    // run of them exactly as it does through silence.
+    const holdCoarseFix = isCoarseFix(position) && session.lastUsableFix != null
+    if (!holdCoarseFix) session.lastPositionTickAt = Date.now()
 
     const state = getState()
     const goMode = state.otp?.goMode
@@ -11370,6 +11390,33 @@ export function handlePositionUpdate(position: GeolocationPosition) {
       session.lastArrivedFixMs = position.timestamp
     }
 
+    // 80.1: a fix this coarse cannot overrule a usable one. It is stored —
+    // the blue dot draws its circle, and the readers with their own accuracy
+    // guard (replan origin, onboard confirm, auto-arm) judge it for
+    // themselves — but it cannot move the trip. Its radius is wider than
+    // every off-route, boarding and leg-end threshold, so the route match it
+    // would produce says nothing: on 2026-12-22 a 1129 m fix 226 m from the
+    // stop flipped a rider standing there to `deviated`, and a 1414 m fix
+    // 22 m from the Orange Line shape fired TRANSITION_LEG 4 min 44 s before
+    // boarding. So no match, no leg change, no riding decision, no progress,
+    // status or alerts, and no stale start-origin check; the trip holds what
+    // the last usable fix gave it.
+    //
+    // Only once there IS a usable fix to hold. Before the first one the tick
+    // runs as it always has, because the trip-start coarse fix already has
+    // its own handling: the missed-bus notice goes out on the clock at once
+    // and the re-plan waits for a usable origin or takes the planner's (51.3,
+    // replan-origin-accuracy-1013). A phone that never gets a fine fix
+    // (Precise Location off) therefore keeps today's behaviour rather than
+    // freezing.
+    if (holdCoarseFix) {
+      dispatch(updatePosition(position))
+      noteHeldCoarseFix(position)
+      return
+    }
+    const priorUsableFix = session.lastUsableFix
+    if (!isCoarseFix(position)) session.lastUsableFix = position
+
     // During the "I'm on the bus" onboard flow there is no active itinerary
     // yet; still record position so vehicle discovery and schedule anchoring
     // (alight-optimizer) can use the rider's location.
@@ -11398,8 +11445,13 @@ export function handlePositionUpdate(position: GeolocationPosition) {
     // The rider's OWN ground step since the last fix. `goMode` was read before
     // this tick's updatePosition dispatch, so tracking.lastPosition is still
     // the previous fix. Null on the first fix of a session, where there is no
-    // step to measure and the matcher is ungated anyway.
-    const previousFix = goMode.tracking?.lastPosition
+    // step to measure and the matcher is ungated anyway. When that previous
+    // fix was a held coarse one (80.1) the step is measured from the last
+    // usable fix instead — from the coarse fix, the first good fix after it
+    // would be credited with a kilometre-scale step nobody took.
+    const storedFix = goMode.tracking?.lastPosition
+    const previousFix =
+      priorUsableFix && isCoarseFix(storedFix) ? priorUsableFix : storedFix
     const movedSinceFixM =
       previousFix?.coords?.latitude == null ||
       previousFix?.coords?.longitude == null

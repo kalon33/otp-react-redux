@@ -100,6 +100,25 @@ export const FIX_STALE_MS = 15000
 // prove the rider is on a sidewalk.
 export const FIX_ACCURACY_MAX_M = 100
 
+// A fix whose accuracy radius is this wide cannot say which leg the rider is
+// on, whether they left the route, or how far along it they are — it is
+// stored (the blue dot, the replan origin's own guard, onboard confirm) but
+// the trip holds still on it (backlog 80.1). On 2026-12-22 a 1129 m fix
+// marked a rider standing at the stop `deviated` for 2 min 34 s and a 1414 m
+// fix stepped them onto the bus leg 4 min 44 s early, 596 m from the stop.
+// Measured over the 94 replay fixtures (130,507 fixes): 113 above 300 m
+// (0.09 %), 57 above 500 m, 34 above 1 km; the 12-22 ride's next worst was
+// 183 m.
+export const COARSE_FIX_HOLD_M = 300
+
+/** True for a fix too coarse to move the trip (see COARSE_FIX_HOLD_M). */
+export function isCoarseFix(
+  position: GeolocationPosition | null | undefined
+): boolean {
+  const accuracy = position?.coords?.accuracy
+  return typeof accuracy === 'number' && accuracy > COARSE_FIX_HOLD_M
+}
+
 // The badge says "On/Tracking Bus" only while the match's lastSeen is younger
 // than this (same scale as RIDING_OFFROUTE_CLEAR_MS). On 7/29 a confirmed
 // match froze at its confirmation-time record and looked healthy for the rest

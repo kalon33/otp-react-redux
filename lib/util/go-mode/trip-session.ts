@@ -283,6 +283,14 @@ export interface TripSession {
   lastTurnCardKey: string | null
 
   /**
+   * The last fix fine enough to move the trip (not `isCoarseFix`). The
+   * rider's ground step is measured from it, not from `tracking.lastPosition`,
+   * which also holds coarse fixes — measured from a 1414 m fix, the next good
+   * fix would earn a jump budget for a step nobody took (backlog 80.1).
+   */
+  lastUsableFix: GeolocationPosition | null
+
+  /**
    * Identifies the lock-screen Live Activity this Go Mode session owns, so a
    * card left running by a previous session (a page reload mid-trip: the web
    * layer restarts, the OS's activity does not) is recognised as somebody
@@ -540,6 +548,7 @@ export function createTripSession(): TripSession {
     lastRerouteSnapshotAt: 0,
     lastTransitionedLegIndex: null,
     lastTurnCardKey: null,
+    lastUsableFix: null,
     liveActivityTripId: null,
     liveBoardTimerId: null,
     manualDepartureLock: false,
