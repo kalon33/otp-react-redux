@@ -6,6 +6,10 @@ import * as formActions from '../../actions/form'
 import * as narrativeActions from '../../actions/narrative'
 import { AppConfig } from '../../util/config-types'
 import { AppReduxState, FilterType, SortType } from '../../util/state-types'
+import {
+  DepartArriveValue,
+  setQueryParamMiddleware
+} from '../../util/depart-arrive'
 
 import { StyledDateTimeSelector } from './styled'
 
@@ -22,47 +26,15 @@ type Props = {
   updateItineraryFilter: (payload: FilterType) => void
 }
 
-export type DepartArriveValue = 'NOW' | 'DEPART' | 'ARRIVE'
-
-export const DepartArriveTypeMap: Record<
-  DepartArriveValue,
-  FilterType['sort']['type']
-> = {
-  ARRIVE: 'ARRIVALTIME',
-  DEPART: 'DEPARTURETIME',
-  NOW: 'DURATION'
-}
-
-export const DepartArriveDefaultSortDirectionMap: Record<
-  DepartArriveValue,
-  FilterType['sort']['direction']
-> = {
-  ARRIVE: 'ASC',
-  DEPART: 'DESC',
-  NOW: 'DESC'
-}
-
-export const setQueryParamMiddleware = (
-  syncSortWithDepartArrive: boolean | undefined,
-  updateItineraryFilter: (payload: FilterType) => void,
-  params: any,
-  setQueryParam: (params: any) => void,
-  sort: SortType
-): void => {
-  if (syncSortWithDepartArrive) {
-    updateItineraryFilter({
-      sort: {
-        ...sort,
-        direction:
-          DepartArriveDefaultSortDirectionMap[
-            params.departArrive as DepartArriveValue
-          ] || sort.direction,
-        type: DepartArriveTypeMap[params.departArrive as DepartArriveValue]
-      }
-    })
-  }
-  return setQueryParam(params)
-}
+// The depart/arrive sort maps and the middleware moved to util/depart-arrive
+// so the results list's arrive-by empty state can use them without pulling in
+// this form (79.1); re-exported for the existing callers.
+export {
+  DepartArriveDefaultSortDirectionMap,
+  DepartArriveTypeMap,
+  setQueryParamMiddleware
+} from '../../util/depart-arrive'
+export type { DepartArriveValue } from '../../util/depart-arrive'
 
 function DateTimeModal({
   config,

@@ -234,6 +234,13 @@ components:
     resetWalkSpeed: "Remettre la vitesse de marche à la normale ({speed} mph)"
     viaStop: "Via {stop}"
     walkSpeedChip: "Marche {speed} mph"
+  ArriveByEmptyState:
+    checking: Recherche de l'arrivée la plus tôt si vous partez maintenant…
+    earliestArrival: En partant maintenant, vous arrivez au plus tôt à {time}.
+    header: Tous les trajets qui vous y amènent avant {time} sont déjà partis
+    headerNoTime: Tous les trajets qui vous y amènent à temps sont déjà partis
+    leaveNow: Partir maintenant
+    noEstimate: Partez maintenant pour voir les trajets encore possibles.
   BackToTripPlanner:
     backToTripPlanner: Retour au planificateur de trajets
   BatchResultsScreen:
