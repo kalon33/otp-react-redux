@@ -292,6 +292,49 @@ export function matchServesLegStops(
 }
 
 /**
+ * Has the bus the rider is riding gone past the stop this leg ends at?
+ *
+ * One of the two ways out of the riding-leg hold in `shouldTransitionToNextLeg`
+ * (backlog 77.2a): a rider still aboard after the bus has left their get-off
+ * stop behind is no longer being carried toward it, so the hold has nothing
+ * left to protect.
+ *
+ * True when the vehicle's next stop is not one of this leg's calls (the leg
+ * lists them from boarding to alight, so a stop outside that list is past the
+ * end), or when it is STOPPED_AT the alight stop itself. Silent — false — on a
+ * record with no next stop or a leg that does not enumerate its calls, the
+ * same policy as {@link matchServesLegStops}: never conclude from data an
+ * agency does not publish. Silence keeps the hold, which then releases on the
+ * rider's own position (the get-off zone) instead.
+ */
+export function vehiclePassedLegEnd(
+  match:
+    | { nextStopId?: string | null; stopStatus?: string | null }
+    | null
+    | undefined,
+  leg: Leg | null | undefined
+): boolean {
+  const key = stopKey(match?.nextStopId)
+  if (key == null) return false
+  const calls = legCalledStopKeys(leg as any)
+  if (calls == null) return false
+  if (!calls.has(key)) return true
+  const to: any = (leg as any)?.to
+  const alightKeys = [
+    to?.stopId,
+    to?.stopCode,
+    to?.stop?.gtfsId,
+    to?.stop?.code
+  ]
+    .map(stopKey)
+    .filter((k): k is string => k != null)
+  return (
+    alightKeys.includes(key) &&
+    String(match?.stopStatus ?? '').toUpperCase() === 'STOPPED_AT'
+  )
+}
+
+/**
  * Does this riding fact rest on a real bus, or only on a projection?
  *
  * `route:<routeId>` ids are synthetic — minted by the riding lock and by
