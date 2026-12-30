@@ -10975,10 +10975,26 @@ function accessProgressOf(goMode: any, transitionedLegIndex: number) {
 function ridingLegGateOf(goMode: any, legs: any[]) {
   const riding = goMode?.riding ?? null
   const ridingLegIndex = ridingTransitLegIndex(legs, riding)
-  if (ridingLegIndex < 0) return { legs, ridingLegIndex }
+  // Buses the rider rode and has since left, by trip — a fact the tick
+  // cleared, an early alight, a recorded alight. Legs the trip has not
+  // reached can still be among them when the trip lagged behind the rider.
+  const riddenLegIndexes = [
+    session.clearedRiding?.tripId,
+    goMode?.earlyAlight?.tripId,
+    goMode?.alightedFrom?.tripId
+  ]
+    .filter((tripId): tripId is string => !!tripId)
+    .map((tripId) =>
+      legs.findIndex(
+        (l: any) => l?.transitLeg && tripIdsMatch(legTripId(l), tripId)
+      )
+    )
+    .filter((i) => i >= 0)
+  if (ridingLegIndex < 0) return { legs, riddenLegIndexes, ridingLegIndex }
   const match = goMode?.vehicleMatch?.match ?? null
   return {
     legs,
+    riddenLegIndexes,
     ridingLegIndex,
     ridingVehicleMatched: ridingVehicleStillMatched({
       company: session.vehicleCompany,

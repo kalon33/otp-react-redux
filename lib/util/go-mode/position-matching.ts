@@ -1097,6 +1097,12 @@ export type TransitionGate = {
    */
   legs?: Leg[] | null
   nowMs?: number
+  /**
+   * Transit legs the rider is known to have ridden on this plan even though
+   * the riding fact no longer names them — a fact the tick cleared, an early
+   * alight, a recorded alight. For the unridden-leg rule only.
+   */
+  riddenLegIndexes?: number[] | null
   /** The rider's own fix, for the distance to the boarding stop. */
   riderPosition?: LatLngArray | null
   /** Reported ground speed at that fix, m/s. Null when the platform gave none. */
@@ -1230,6 +1236,29 @@ function ridingLegHolds(
   )
 }
 
+/**
+ * Does the transition skip a transit leg the rider never rode (backlog 77.2,
+ * 51.1's leg-jump half)? Every leg strictly between the one the trip has
+ * reached and the one the match nominates. The leg the riding fact names
+ * counts as ridden, and so does any leg in `riddenLegIndexes` — a bus the
+ * rider rode and left while the trip itself lagged behind them.
+ */
+function skipsUnriddenTransitLeg(
+  match: RouteMatchResult,
+  currentLegIndex: number,
+  gate: TransitionGate
+): boolean {
+  const { legs, riddenLegIndexes, ridingLegIndex } = gate
+  if (!legs) return false
+  for (let i = currentLegIndex + 1; i < match.legIndex; i++) {
+    const leg = legs[i]
+    if (!leg || !legIsTransit(leg) || i === ridingLegIndex) continue
+    if (riddenLegIndexes?.includes(i)) continue
+    return true
+  }
+  return false
+}
+
 export function shouldTransitionToNextLeg(
   match: RouteMatchResult,
   currentLegIndex: number,
@@ -1251,6 +1280,13 @@ export function shouldTransitionToNextLeg(
   // Aboard is aboard: the riding state is the stronger fact and outranks the
   // clock, which is what lets a rider who caught an earlier run move on.
   if (isRiding) return true
+
+  // Never step over a bus or train the rider did not ride on position alone
+  // (77.2 / 51.1). On 2026-10-13 at 09:55:41 the trip went from the bike leg
+  // to Gate C straight to the closing bike leg — past the 539 leg nobody rode —
+  // because the rider's unplanned 546 ran down the street that leg starts on.
+  // A riding fact on the target leg (above) is the evidence that may do it.
+  if (skipsUnriddenTransitLeg(match, currentLegIndex, gate)) return false
 
   // Callers that supply no clock or no leg keep the old index-order behaviour.
   if (!targetLeg || nowMs == null) return true

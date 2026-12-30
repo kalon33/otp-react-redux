@@ -377,17 +377,37 @@ describe('go-mode > 2026-10-13 09:54, the hold survives the bus stopping (26.6)'
     }
   })
 
+  // 09:55:41 is where the rider's 546 turned off the 539's shape onto Penn
+  // Ave (16 m off it at 09:55:42, 198 m by 09:56:00). On main the trip then
+  // stepped over the unridden 539 leg onto the closing bike leg (51.1's leg
+  // jump, TRANSITION_LEG 2 at 09:55:41.999), so no access re-plan could be
+  // asked after it. Since 77.2 refuses that step the trip stays on the bike
+  // leg to Gate C, and a rider off the bus leg's shape is the re-plan's again
+  // by this row's own design (`transitPaceHoldsAccessReplan`): one is asked at
+  // 09:55:43.999 and refused (origin-behind-heading). The row's claim — the
+  // hold survives the bus stopping, 09:54:14 and 09:55:34 — is judged up to
+  // 09:55:41; nothing may be installed through 09:56:00.
+  const HOLD_TO = at('09:55:41')
+
   it('sends no quiet re-plan and installs no bike leg back to Gate C', async () => {
     const { actions } = await ride()
+    const quietRequest = (a: any) =>
+      (a.type === 'ONBOARD_CANDIDATE_SNAPSHOT' &&
+        a.payload?.request?.reason === 'quiet-replan-scoped') ||
+      (a.type === 'AUTO_REPLAN' &&
+        String(a.payload?.reason ?? '').startsWith('quiet-replan'))
     const quiet = actions.filter(
-      (a: any) =>
-        inWindow(a) &&
-        ((a.type === 'ONBOARD_CANDIDATE_SNAPSHOT' &&
-          a.payload?.request?.reason === 'quiet-replan-scoped') ||
-          (a.type === 'AUTO_REPLAN' &&
-            String(a.payload?.reason ?? '').startsWith('quiet-replan')))
+      (a: any) => inWindow(a) && a.atMs <= HOLD_TO && quietRequest(a)
     )
     expect(quiet).toHaveLength(0)
+    const accepted = actions.filter(
+      (a: any) =>
+        inWindow(a) &&
+        a.type === 'AUTO_REPLAN' &&
+        String(a.payload?.reason ?? '').startsWith('quiet-replan') &&
+        a.payload?.accepted
+    )
+    expect(accepted).toHaveLength(0)
     const swaps = actions.filter(
       (a: any) => inWindow(a) && a.type === 'START_GO_MODE'
     )

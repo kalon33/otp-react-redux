@@ -255,6 +255,74 @@ describe('shouldTransitionToNextLeg — the riding-leg hold (77.2a)', () => {
   })
 })
 
+describe('shouldTransitionToNextLeg — never skip a transit leg nobody rode (77.2 / 51.1)', () => {
+  // 10-13 09:55:41: from the bike leg to the stop, over the bus leg, to the
+  // closing bike leg. Here: from leg 1 (bike to the train) to leg 3.
+  const closing = (over: any = {}): any => ({
+    distanceFromRoute: 5,
+    isOnRoute: true,
+    legIndex: 3,
+    progressAlongLeg: 0.1,
+    ...over
+  })
+
+  it('refuses a step over the unridden train leg on position alone', () => {
+    expect(
+      shouldTransitionToNextLeg(
+        closing(),
+        1,
+        gate({ ridingLegIndex: -1, targetLeg: legs[3] })
+      )
+    ).toBe(false)
+  })
+
+  it('allows the step when the riding fact names the leg in between', () => {
+    expect(
+      shouldTransitionToNextLeg(
+        closing(),
+        1,
+        gate({
+          ridingLegIndex: 2,
+          ridingVehicleMatched: false,
+          targetLeg: legs[3]
+        })
+      )
+    ).toBe(true)
+  })
+
+  it('allows the step over a leg the rider rode and has since left (a cleared fact, an early alight)', () => {
+    expect(
+      shouldTransitionToNextLeg(
+        closing(),
+        1,
+        gate({ riddenLegIndexes: [2], ridingLegIndex: -1, targetLeg: legs[3] })
+      )
+    ).toBe(true)
+  })
+
+  it('allows it when the riding fact is on the target leg itself (a real earlier boarding)', () => {
+    expect(
+      shouldTransitionToNextLeg(
+        trainMatch(),
+        0,
+        gate({
+          isRiding: true,
+          // The fact moved to the train: no bus fact left to hold on.
+          ridingLegIndex: 2,
+          ridingVehicleMatched: true
+        })
+      )
+    ).toBe(true)
+  })
+
+  it('does not touch adjacent legs or skips over non-transit legs', () => {
+    // 0 → 2 skips only the bike hop; with no riding fact that is the old path.
+    expect(
+      shouldTransitionToNextLeg(trainMatch(), 0, gate({ ridingLegIndex: -1 }))
+    ).toBe(true)
+  })
+})
+
 describe('vehiclePassedLegEnd', () => {
   it('is false while the bus is heading for one of the leg’s own stops', () => {
     expect(vehiclePassedLegEnd({ nextStopId: '1:102' }, legs[0])).toBe(false)
@@ -509,6 +577,38 @@ const whole = load('ride-2026-12-09-1213.json')
       expect(
         run.replans.filter((e) => e.p?.reason === 'boarded-earlier')
       ).toEqual([])
+    })
+  }
+)
+
+/**
+ * 51.1's jump, 2026-10-13 09:55:41 CDT (14:55:41Z), in the committed
+ * h5he2i-0952-transit-pace slice. The 14:52:11 quiet re-plan installs bike →
+ * 539 → bike; on main the replay steps 0 → 2 at 14:55:41.999Z with no riding
+ * fact, over the 539 leg.
+ */
+const pace = load('h5he2i-0952-transit-pace.json')
+
+;(pace ? describe : describe.skip)(
+  '2026-10-13 09:55:41, replayed: no step over the unridden 539 leg (51.1)',
+  () => {
+    let run: Awaited<ReturnType<typeof replay>>
+    it('replays the 10-13 slice', async () => {
+      run = await replay(pace)
+    })
+
+    it('installs the bike → 539 → bike plan at 14:52:11 as the ride did', () => {
+      expect(
+        run.starts.filter((e) => e.t >= utc('2026-10-13T14:52:00Z')).length
+      ).toBe(1)
+    })
+
+    it('never transitions onto the closing bike leg of that plan', () => {
+      const after = run.transitions.filter(
+        (e) => e.t >= utc('2026-10-13T14:52:11Z')
+      )
+      expect(after).toEqual([])
+      expect(run.ridings).toEqual([])
     })
   }
 )
