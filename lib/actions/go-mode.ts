@@ -201,6 +201,7 @@ import {
 import type { TimedSimulationPoint } from '../util/go-mode/geometry'
 import {
   resumedDepartureOverride,
+  resumedRiderPickedTripId,
   resumedTransitionedLegIndex
 } from '../util/go-mode/session-persistence'
 import { storeItem } from '../util/safe-storage'
@@ -1578,6 +1579,9 @@ export function selectDeparture(
 ) {
   return async function (dispatch: any) {
     session.manualDepartureLock = true
+    // Which run that lock is for (82.1). A reset names none: the lock then
+    // stands for the plan as it is, and goes with it.
+    session.riderPickedTripId = epochMs == null ? null : tripGtfsId(tripId)
     dispatch(
       setDepartureOverride({
         ms: epochMs,
@@ -1593,6 +1597,37 @@ export function selectDeparture(
     // own bus, which is where the itinerary already is.
     await dispatch(retargetPlanToDeparture(epochMs, 'rider', tripId))
   }
+}
+
+/**
+ * The run a plan boards next: its first transit leg after `afterLegIndex`,
+ * passing over any the trip has already ridden (82.1). A plan re-timed
+ * part-way through a trip still carries the legs behind the rider.
+ */
+function nextBoardingTripId(
+  legs: Leg[] | undefined,
+  afterLegIndex = -1,
+  riddenTripIds: Array<string | null> = []
+): string | null {
+  const next = (legs || []).find((leg, i) => {
+    if (i <= afterLegIndex || !leg?.transitLeg) return false
+    const { tripId } = legBoardingDirection(leg)
+    return !riddenTripIds.some((ridden) => tripIdsMatch(ridden, tripId))
+  })
+  return next ? tripGtfsId(legBoardingDirection(next).tripId) : null
+}
+
+/**
+ * The run a plan about to replace the live one boards next (82.1). Must be
+ * asked before startGoModeTracking, which forgets the leg the trip had reached.
+ */
+function nextBoardingOnSwap(itinerary: Itinerary, live: any): string | null {
+  const reached = session.lastTransitionedLegIndex ?? 0
+  const ridden = (live?.activeItinerary?.legs || [])
+    .slice(0, reached)
+    .filter((leg: any) => leg?.transitLeg)
+    .map((leg: any) => legBoardingDirection(leg).tripId ?? null)
+  return nextBoardingTripId(itinerary?.legs, -1, ridden)
 }
 
 /**
@@ -2142,11 +2177,15 @@ export function retargetPlanToDeparture(
       `[go-mode] plan follows the card (${source}): leg ${boardLegIndex} -> ` +
         `trip ${tripId} at ${new Date(run.depMs).toISOString()} (23.3)`
     )
-    await dispatch(beginGoMode(candidate, { originUnchanged: true }))
-    // beginGoMode clears the lock along with the override it belonged to. The
-    // rider's pick outlives both: the plan is now their bus, and the anchor
-    // must not move it again behind them.
-    if (source === 'rider') session.manualDepartureLock = true
+    // The plan is now the rider's bus, and the anchor must not move it again
+    // behind them. Told to beginGoMode rather than put back after it: starting
+    // the plan runs its first tick, and the anchor with it (82.1).
+    await dispatch(
+      beginGoMode(candidate, {
+        originUnchanged: true,
+        riderPick: source === 'rider' ? { tripId } : undefined
+      })
+    )
   }
 }
 export const setNotificationConfig = createAction<{
@@ -2546,6 +2585,12 @@ export function beginGoMode(
      * own bike leg, which is most of any ride.
      */
     originUnchanged?: boolean
+    /**
+     * This plan IS the rider's own departure pick (82.1): the anchor is locked
+     * off it before its first tick. Absent, an earlier pick holds only if this
+     * plan still boards the picked run next.
+     */
+    riderPick?: { tripId: string | null }
     roundTrip?: RoundTripPlan | null
   } = {}
 ) {
@@ -2650,7 +2695,27 @@ export function beginGoMode(
     // boarding, and `lastAutoAnchorMs` would let a coincidentally equal
     // departure on the new plan read as the anchor's own. `advanceToLeg`
     // already does exactly this at a leg change, for exactly this reason.
-    session.manualDepartureLock = false
+    //
+    // Unless the boarding still exists (82.1): the rider picked this run, or
+    // picked it earlier and this plan (a new way to the same bus) still boards
+    // it next. Settled HERE because startGoModeTracking below runs the plan's
+    // first tick, where the anchor would move an unlocked plan straight back —
+    // twelve "Use this" taps out of twelve on 2026-12-22. A new trip starts
+    // without the last one's pick, and a bus the rider is on is not ahead.
+    if (options.riderPick) {
+      session.riderPickedTripId = options.riderPick.tripId
+      session.manualDepartureLock = true
+    } else {
+      const pick = session.riderPickedTripId
+      const pickHolds =
+        pick != null &&
+        !options.newTrip &&
+        !!priorGoMode?.isActive &&
+        !tripIdsMatch(priorGoMode.riding?.tripId, pick) &&
+        tripIdsMatch(nextBoardingOnSwap(itinerary, priorGoMode), pick)
+      if (!pickHolds) session.riderPickedTripId = null
+      session.manualDepartureLock = pickHolds
+    }
     session.lastAutoAnchorMs = null
     // START_GO_MODE does NOT rebuild the session, so an arrival dwell armed on
     // the trip before this one would fire over the new trip — startReturnTrip
@@ -3191,6 +3256,14 @@ export function currentTransitionedLegIndex(): number | null {
 }
 
 /**
+ * The run the rider picked by hand for the boarding ahead, or null, for the
+ * session save (82.1) — read by main.js for the reason above.
+ */
+export function currentRiderPickedTripId(): string | null {
+  return session.riderPickedTripId
+}
+
+/**
  * Pick a saved trip back up after the page went away and came back.
  *
  * create-otp-reducer has already rebuilt the trip from storage by the time this
@@ -3207,6 +3280,13 @@ export function resumeGoModeTrip() {
   return async function (dispatch: any, getState: any) {
     const goMode = getState().otp?.goMode
     if (!goMode?.isActive || !goMode.activeItinerary) return
+    // The rider's departure pick (82.1), before anything can tick or save: its
+    // plan is installed, so there is no override left below to say whose it is.
+    const resumedPick = resumedRiderPickedTripId()
+    if (resumedPick) {
+      session.riderPickedTripId = resumedPick
+      session.manualDepartureLock = true
+    }
     dispatch(
       resumeGoMode({
         arrivedAt: goMode.arrivedAt ?? null,
@@ -11184,8 +11264,19 @@ export function advanceToLeg(legIndex: number) {
     session.lastTransitionedLegIndex = legIndex
     dispatch(transitionLeg({ legIndex }))
 
-    // New leg = new upcoming boarding = a fresh auto-anchor decision.
-    session.manualDepartureLock = false
+    // New leg = new upcoming boarding = a fresh auto-anchor decision — unless
+    // the bus the rider picked is still the one ahead (82.1): the first tick of
+    // the picked plan itself makes this step when a walk comes before the ride.
+    if (
+      !session.riderPickedTripId ||
+      !tripIdsMatch(
+        nextBoardingTripId(legs, legIndex),
+        session.riderPickedTripId
+      )
+    ) {
+      session.riderPickedTripId = null
+      session.manualDepartureLock = false
+    }
     session.lastAutoAnchorMs = null
     // And a fresh departure baseline. The boardingKey carries the leg index so
     // this is belt-and-braces, but it keeps a finished boarding's figures from
@@ -14749,15 +14840,17 @@ function applyReplaySwap(swap: RecordedSwap) {
     )
     // Start Trip says `newTrip` (Auto goes off with the old trip, 65.2); a
     // departure pick re-targets the plan the rider is already on and keeps
-    // the anchor off their bus afterwards, as retargetPlanToDeparture does.
+    // the anchor off their bus, as retargetPlanToDeparture does.
     const departurePick = swap.cause === 'departure-pick'
     await dispatch(
       beginGoMode(swap.itinerary, {
         newTrip: swap.newTrip || undefined,
-        originUnchanged: departurePick || undefined
+        originUnchanged: departurePick || undefined,
+        riderPick: departurePick
+          ? { tripId: nextBoardingOnSwap(swap.itinerary, goMode) }
+          : undefined
       })
     )
-    if (departurePick) session.manualDepartureLock = true
   }
 }
 
