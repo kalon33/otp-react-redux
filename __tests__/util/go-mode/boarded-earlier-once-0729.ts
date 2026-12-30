@@ -115,6 +115,16 @@ jest.mock('@opentripplanner/core-utils', () => {
  * 28.7: this file is the deterministic form of verify-transit-trust (b): the
  * browser run cannot pin its speed (it asks 25x and gets ~6x), this can.
  *
+ * 74.1: this file is also the deterministic form of verify-transit-trust (a).
+ * On 10-28 and 10-29 the nightly, at ~13.5x, pushed "likely missed · next in
+ * 14 min" as 1:1173133 pulled in. It was about the 17:08:29 run the rider had
+ * missed: with no live board time under replay, a rider at the stop made that
+ * miss ambiguous, and an ambiguous miss pushes when its re-plan settles — a
+ * re-plan still spaced on `Date.now()`, 60 wall seconds being 14 min of ride.
+ * Reproduced at 14x and 15x on `3a7050816`, and on 75.29 alone; never at 1x or
+ * 8x. With 75.32's live 17:11:30 the miss is definitive: it pushes once, when
+ * first seen, and its retries push nothing. The retry clock did not change.
+ *
  * The splice builder dates the bus leg on the tick clock (`getCurrentTime`),
  * not `Date.now()` — identical on a phone; under this replay the accepted plan
  * was otherwise dated two months after the ride ("arriving in 80320 min").
@@ -211,8 +221,13 @@ async function replay(speed: number) {
     refusedBecause: string | null
     simMs: number
   }> = []
-  const notifications: Array<{ message: string; simMs: number; type: string }> =
-    []
+  const notifications: Array<{
+    message: string
+    /** The run the plan's first transit leg names as the push goes out. */
+    planTripId: string | undefined
+    simMs: number
+    type: string
+  }> = []
   const confirmedVehicles: Array<{ tripId: string; vehicleId: string }> = []
   const progress: Array<{
     status: string | undefined
@@ -221,6 +236,8 @@ async function replay(speed: number) {
   }> = []
   let lastSim = 0
   let firstRidingMs: number | null = null
+  /** First vehicle match, at any confidence, on the trip the rider caught. */
+  let firstCaughtMatchMs: number | null = null
   /** goMode.reRoute.status when the rider is first aboard. */
   let reRouteAtBoarding: string | null = null
   let pendingArrivals: { candidate: number | null; current: number | null } = {
@@ -258,8 +275,10 @@ async function replay(speed: number) {
         })
       }
       if (action.type === 'ADD_NOTIFICATION' && action.payload) {
+        const planLegs = api.getState().otp.goMode?.activeItinerary?.legs || []
         notifications.push({
           message: action.payload.message,
+          planTripId: planLegs.find((l: any) => l.transitLeg)?.trip?.gtfsId,
           simMs: lastSim,
           type: action.payload.type
         })
@@ -402,6 +421,12 @@ async function replay(speed: number) {
         })
       }
     }
+    if (
+      firstCaughtMatchMs == null &&
+      g.vehicleMatch?.match?.tripId === BOARDED.tripId
+    ) {
+      firstCaughtMatchMs = lastSim
+    }
     if (g.activeItinerary && g.activeItinerary !== lastItin) {
       lastItin = g.activeItinerary
       const transit = (lastItin.legs || []).filter((l: any) => l.transitLeg)
@@ -440,6 +465,7 @@ async function replay(speed: number) {
     autoReplans,
     boardedEarlier: searches.filter((s) => s.reason === 'boarded-earlier'),
     confirmedVehicles,
+    firstCaughtMatchMs,
     firstRidingMs: firstRidingMs ?? Number.POSITIVE_INFINITY,
     gateYes,
     itineraries,
@@ -485,6 +511,7 @@ function expectTrustHeld(r: Run) {
       (n) => n.type === 'MISSED_BUS' && n.simMs > r.firstRidingMs
     )
   ).toEqual([])
+  expectNoMissedBusOnApproach(r)
   // (d)-lite: stops remaining never rise while aboard.
   const stops = r.progress
     .map((p) => p.stopsRemaining)
@@ -492,6 +519,24 @@ function expectTrustHeld(r: Run) {
   for (let i = 1; i < stops.length; i++) {
     expect(stops[i]).toBeLessThanOrEqual(stops[i - 1])
   }
+}
+
+/**
+ * 74.1: no missed-bus push while the bus the rider caught is pulling in, and
+ * none that is about that bus. The window is verify-transit-trust (a)'s: from
+ * two minutes before the first vehicle match on the caught trip.
+ */
+const CAUGHT_BUS_APPROACH_LEAD_MS = 2 * 60 * 1000
+function expectNoMissedBusOnApproach(r: Run) {
+  const missed = r.notifications.filter((n) => n.type === 'MISSED_BUS')
+  expect(missed.map((n) => n.planTripId)).not.toContain(BOARDED.tripId)
+  if (r.firstCaughtMatchMs == null) throw new Error('never matched 1:1173133')
+  const approachMs = r.firstCaughtMatchMs - CAUGHT_BUS_APPROACH_LEAD_MS
+  expect(
+    missed
+      .filter((n) => n.simMs >= approachMs)
+      .map((n) => `${hhmmss(n.simMs)} ${n.message}`)
+  ).toEqual([])
 }
 
 /**
@@ -520,7 +565,7 @@ function expectPlanCaughtUpBeforeBoarding(
   expect(r.itineraries.filter((i) => i.simMs > r.firstRidingMs)).toEqual([])
 }
 
-/** The run where the rider boards on the dead plan (25x). */
+/** The run where the rider boards on the dead plan (14x, 25x). */
 function expectOneSwapOntoRiddenBus(r: Run) {
   // ...on a plan that still names the run they missed.
   const atBoarding = r.itineraries.filter((i) => i.simMs <= r.firstRidingMs)
@@ -616,6 +661,17 @@ describe('util > go-mode > 28.6/28.7: the 0729 boarded-earlier re-plan at fixed 
     // (75.29: 17:24:43); 75.29's own tree, without 75.32, boarded on the
     // 17:21:13 run and made one boarded-earlier swap instead.
     expectPlanCaughtUpBeforeBoarding(r, [['17:24:43', BOARDED.tripId]])
+  })
+
+  it('14x (what the nightly browser reaches now): the miss is announced once, never again as the caught bus pulls in (74.1)', async () => {
+    const r = await replay(14)
+    expectTrustHeld(r)
+    expect(
+      r.notifications
+        .filter((n) => n.type === 'MISSED_BUS')
+        .map((n) => [hhmmss(n.simMs), n.planTripId])
+    ).toEqual([['17:14:45', PLANNED_TRIP]])
+    expectOneSwapOntoRiddenBus(r)
   })
 
   it('25x (what the script asks for): one boarded-earlier swap onto the ridden bus', async () => {
