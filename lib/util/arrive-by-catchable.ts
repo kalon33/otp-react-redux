@@ -92,13 +92,35 @@ export function catchableFromMinute(
   nowMs: number
 ): number | null {
   if (!query || query.departArrive !== 'ARRIVE' || !query.date) return null
-  const today = homeTimezone
-    ? format(utcToZonedTime(nowMs, homeTimezone), 'yyyy-MM-dd', {
+  if (query.date !== dateOf(nowMs, homeTimezone)) return null
+  return floorToMinute(nowMs)
+}
+
+const floorToMinute = (ms: number): number =>
+  Math.floor(ms / MINUTE_MS) * MINUTE_MS
+
+/** The calendar date of an instant in the home time zone. */
+function dateOf(ms: number, homeTimezone: string | undefined): string {
+  return homeTimezone
+    ? format(utcToZonedTime(ms, homeTimezone), 'yyyy-MM-dd', {
         timeZone: homeTimezone
       })
-    : format(nowMs, 'yyyy-MM-dd')
-  if (query.date !== today) return null
-  return Math.floor(nowMs / MINUTE_MS) * MINUTE_MS
+    : format(ms, 'yyyy-MM-dd')
+}
+
+/**
+ * The minute before which a departure time on the opened card has already
+ * left, for a leave-now or depart-at search for today (backlog 82.2); null
+ * for arrive-by (above) and for another day.
+ */
+export function departedBeforeMinute(
+  query: { date?: string; departArrive?: string } | null | undefined,
+  homeTimezone: string | undefined,
+  nowMs: number
+): number | null {
+  if (!query || query.departArrive === 'ARRIVE') return null
+  if (query.date && query.date !== dateOf(nowMs, homeTimezone)) return null
+  return floorToMinute(nowMs)
 }
 
 /** The arrive-by time of a search, as epoch ms in the home time zone. */
@@ -227,17 +249,29 @@ export function catchableRows(rows: Itin[], nowMinute: number): Itin[] {
  * The selected (expanded) card's own departure and variant lists without the
  * ones that have left. The card itself always stays, and so does its own
  * entry in each list, so the card never loses track of which time it is.
+ * `keepStart` also keeps the departure the card was opened on, so that it does
+ * not drop out when another time is tapped (82.2).
  */
-export function catchableCard(itinerary: Itin, nowMinute: number | null): Itin {
+export function catchableCard(
+  itinerary: Itin,
+  nowMinute: number | null,
+  keepStart?: number
+): Itin {
   if (!itinerary || nowMinute == null) return itinerary
   const self = itinerary.index
   const times: StartTime[] | undefined = itinerary.allStartTimes
   const variants: Itin[] | undefined = itinerary.sameShapeVariants
   const keptTimes = times?.filter(
-    (time) => time.itinerary.index === self || startOf(time) >= nowMinute
+    (time) =>
+      time.itinerary.index === self ||
+      startOf(time) >= nowMinute ||
+      startOf(time) === keepStart
   )
   const keptVariants = variants?.filter(
-    (variant) => variant.index === self || variant.startTime >= nowMinute
+    (variant) =>
+      variant.index === self ||
+      variant.startTime >= nowMinute ||
+      variant.startTime === keepStart
   )
   if (
     (keptTimes?.length || 0) === (times?.length || 0) &&
