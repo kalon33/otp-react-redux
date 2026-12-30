@@ -3,6 +3,7 @@ import { encode } from '@mapbox/polyline'
 import {
   assessRiderGpsTrust,
   CONFIRMED_MATCH_MAX_SEPARATION_M,
+  EARLY_BOARD_MIN_HOLD_MS,
   findRidingVehicle,
   findVehicleById,
   findVehicleForTrip,
@@ -439,6 +440,8 @@ describe('shouldReplanBoardedEarlier', () => {
       // is at the kerb now — which is why the rider is aboard it.
       const differentTrip = {
         ...earlyByFourFortyFive,
+        // A fact that has stood two minutes (77.2(b): the clock asks that).
+        ridingBoardedAtMs: NOW - 120000,
         ridingLeg: { ...ridingLeg, startTime: NOW + 300000 },
         ridingTripId: '1:trip-other',
         vehicleMatchState: null,
@@ -458,6 +461,7 @@ describe('shouldReplanBoardedEarlier', () => {
         shouldReplanBoardedEarlier({
           ...earlyByFourFortyFive,
           liveBoardEpochMs: NOW + 600000,
+          ridingBoardedAtMs: NOW - 120000,
           ridingTripId: '1:trip-earlier-run',
           vehicleMatchState: null,
           vehicleRecord: null
@@ -470,11 +474,97 @@ describe('shouldReplanBoardedEarlier', () => {
     expect(
       shouldReplanBoardedEarlier({
         nowMs: NOW,
+        ridingBoardedAtMs: NOW - 120000,
         ridingLeg: { ...ridingLeg, startTime: NOW + 300000 },
         vehicleMatchState: null,
         vehicleRecord: null
       })
     ).toBe(true)
+  })
+
+  describe('the clock proof asks for a riding fact that has stood (77.2(b))', () => {
+    // 2026-12-09 12:35:42: riding set from ONE 94 s-old frame of Blue Line
+    // train 1:31170 (n=2 ticks, 1 frame); the clock proof fired at 12:35:43
+    // on that one-second-old fact and replaced the rest of the trip.
+    const oneFrameFact = {
+      nowMs: NOW,
+      ridingBoardedAtMs: NOW - 1000,
+      ridingLeg: { ...ridingLeg, startTime: NOW + 300000 },
+      ridingTripId: '1:872671',
+      vehicleMatchState: {
+        consecutiveFrames: 1,
+        consecutiveMatches: 3,
+        match: {
+          confidence: 'high' as const,
+          distanceMeters: 320,
+          label: '31170',
+          lastSeen: NOW,
+          tripHeadsign: null,
+          tripId: '1:872671',
+          vehicleId: '1:31170'
+        }
+      },
+      vehicleRecord: null
+    }
+
+    it('does not fire on a one-second-old fact resting on one frame', () => {
+      expect(shouldReplanBoardedEarlier(oneFrameFact)).toBe(false)
+    })
+
+    it('does not fire just short of the hold', () => {
+      expect(
+        shouldReplanBoardedEarlier({
+          ...oneFrameFact,
+          ridingBoardedAtMs: NOW - (EARLY_BOARD_MIN_HOLD_MS - 1)
+        })
+      ).toBe(false)
+    })
+
+    it('fires once the fact has stood EARLY_BOARD_MIN_HOLD_MS', () => {
+      expect(
+        shouldReplanBoardedEarlier({
+          ...oneFrameFact,
+          ridingBoardedAtMs: NOW - EARLY_BOARD_MIN_HOLD_MS
+        })
+      ).toBe(true)
+    })
+
+    it("fires at once on the rider's word (a confirmed match)", () => {
+      expect(
+        shouldReplanBoardedEarlier({
+          ...oneFrameFact,
+          vehicleMatchState: {
+            ...oneFrameFact.vehicleMatchState,
+            match: {
+              ...oneFrameFact.vehicleMatchState.match,
+              confidence: 'confirmed' as const
+            }
+          }
+        })
+      ).toBe(true)
+    })
+
+    it('fires at once on a sustained run (8 ticks, 3 frames)', () => {
+      expect(
+        shouldReplanBoardedEarlier({
+          ...oneFrameFact,
+          vehicleMatchState: {
+            ...oneFrameFact.vehicleMatchState,
+            consecutiveFrames: 3,
+            consecutiveMatches: 8
+          }
+        })
+      ).toBe(true)
+    })
+
+    it('with no board time and no sustained evidence, the clock does not arm', () => {
+      expect(
+        shouldReplanBoardedEarlier({
+          ...oneFrameFact,
+          ridingBoardedAtMs: null
+        })
+      ).toBe(false)
+    })
   })
 
   describe('the trigger reads the identity the remedy will use', () => {

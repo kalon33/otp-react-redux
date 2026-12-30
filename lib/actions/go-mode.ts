@@ -11614,6 +11614,10 @@ export function handlePositionUpdate(position: GeolocationPosition) {
               vehicleId: goMode.earlyAlight.vehicleId
             }
           : null,
+        // With no fact held the record follows the matched vehicle, so it is
+        // the time-aligned verdict on the bus a first establishment would
+        // name (77.2(b)).
+        establishCompany: session.vehicleCompany,
         fixAccuracyM: position.coords.accuracy ?? null,
         heldByVehicle,
         matchedLeg,
@@ -13002,6 +13006,7 @@ export function handlePositionUpdate(position: GeolocationPosition) {
             plannedTripIds: (itinerary.legs || []).map(
               (l: any) => l?.trip?.gtfsId ?? l?.tripId ?? null
             ),
+            ridingBoardedAtMs: riding.boardedAt ?? null,
             ridingLeg: ridingLeg as Leg,
             ridingTripId: riding.tripId,
             vehicleMatchState: goMode.vehicleMatch,

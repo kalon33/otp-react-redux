@@ -258,7 +258,13 @@ jest.setTimeout(600000)
         vehicleId: GOLD_TRAIN
       })
       expect(r.sets[0].t).toBeLessThan(at('09:46:17'))
-      expect(r.sets[0].t - tr.t).toBeLessThanOrEqual(2000)
+      // 32 s after the change, not 2 (77.2(b), 2026-12-30). 8181 waited at
+      // the stop while the rider walked up to it, so its frames read apart at
+      // their own moments (09:34:53 296 m, 09:35:23 208 m from where the
+      // rider was); one 63 s-old frame scored on successive ticks no longer
+      // boards anyone. The next frame (09:35:56, 106 m) arrives at 09:36:26
+      // and the third distinct frame boards the rider at 09:36:28.
+      expect(r.sets[0].t - tr.t).toBeLessThanOrEqual(35000)
       // ...and still aboard at 09:50, never cleared on the way.
       expect(r.clears).toEqual([])
       expect(r.riding).toMatchObject({

@@ -152,6 +152,8 @@ describe('util > go-mode > the 8/28 early-board swap', () => {
     // trip, so the short-circuit is out of the way and only the clock is left.
     const onSomeOtherTrip = {
       ...ridingOnThePlannedBus(),
+      // A fact that has stood two minutes, so the clock may speak (77.2(b)).
+      ridingBoardedAtMs: ABOARD_MS - 120000,
       ridingTripId: '1:trip-earlier-run',
       vehicleMatchState: null,
       vehicleRecord: null
