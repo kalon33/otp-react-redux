@@ -8,6 +8,7 @@ import { getItem, isPersisted, removeItem, storeItem } from '../safe-storage'
 import { hasNextSegment } from '../multi-stop'
 
 import type { AutoState } from './auto-switch'
+import type { BoardedEarlierStash } from './false-board-undo'
 import type { DepartureOverrideSource } from './types'
 import type { NearDestination } from './arrival-dwell'
 
@@ -123,6 +124,9 @@ export interface GoModeSession {
   // Whether the rider had stepped out to the planner (ReturnToTripBanner
   // showing) — restored so a reload doesn't force the Go Mode screen back.
   backgrounded?: boolean
+  // What the last boarded-earlier swap replaced (77.3): the undo needs it if
+  // the page reloads before the riding fact behind the swap is dropped.
+  boardedEarlierStash?: BoardedEarlierStash | null
   // The debug-log session id this trip has been recording under. Saved so a
   // re-mount can carry on writing under the SAME id instead of minting a new
   // one: ride-watch keys its per-trip state and its two-page budget on the
@@ -325,6 +329,10 @@ export function saveGoModeSession(
     arrivedDelay: goMode.arrivedDelay ?? null,
     auto: goMode.auto?.on ? goMode.auto : null,
     backgrounded: !!goMode.ui?.backgrounded,
+    // Only while there is one: every other trip's session is the bytes it was.
+    ...(goMode.boardedEarlierStash
+      ? { boardedEarlierStash: goMode.boardedEarlierStash }
+      : {}),
     debugSessionId: savedDebugSessionId,
     departureOverride: goMode.departureOverride ?? null,
     departureOverrideSource: goMode.departureOverrideSource ?? null,
