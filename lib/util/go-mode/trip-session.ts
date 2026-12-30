@@ -443,6 +443,14 @@ export interface TripSession {
   riderPace: RiderPace
 
   /**
+   * The run the rider picked by hand for the boarding ahead ("Use this"), as a
+   * gtfsId — what `manualDepartureLock` is for. A re-plan that still boards it
+   * keeps the lock; one that does not drops both (82.1). Null when there is no
+   * pick, or the pick was a reset to the plan's own bus.
+   */
+  riderPickedTripId: string | null
+
+  /**
    * The sparse ride-level companion to riderSpeedSamples: one peak moving fix
    * per minute of riding, fed from the same gate. It is what puts a floor under
    * the short-window median so a downtown crawl cannot time a whole access leg
@@ -572,6 +580,7 @@ export function createTripSession(): TripSession {
     riderDeniedBoardingAtMs: null,
     riderFixRing: [],
     riderPace: {},
+    riderPickedTripId: null,
     riderSpeedAnchor: [],
     riderSpeedSamples: [],
     ridingHeldByVehicle: false,
