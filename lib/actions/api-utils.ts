@@ -235,23 +235,31 @@ export const WIDENED_SEARCH_WINDOW_SECONDS = 14400
  *    search on purpose and counts its own itineraries.
  *  - `currentWindow >= widenedWindow`: a config that already asks for 14400 or
  *    more has nothing to widen.
+ *  - `arriveByMs` / `nowMs`: an arrive-by search reaches BACK from its time, so
+ *    widening adds only the hours before (arrive-by - currentWindow). When that
+ *    is already past, everything the wider question could add has left and the
+ *    list hides it anyway (backlog 79.1).
  */
 export function shouldWidenThinSearch({
+  arriveByMs,
   currentWindow,
   goModeActive,
   hadError,
   isActiveSearch,
   minTransit = THIN_TRANSIT_ITINERARY_COUNT,
+  nowMs,
   routingType,
   transitCount,
   updateSearchInReducer,
   widenedWindow = WIDENED_SEARCH_WINDOW_SECONDS
 }: {
+  arriveByMs?: number | null
   currentWindow?: number | null
   goModeActive?: boolean
   hadError?: boolean
   isActiveSearch?: boolean
   minTransit?: number
+  nowMs?: number
   routingType?: string | null
   transitCount: number
   updateSearchInReducer?: boolean
@@ -264,6 +272,14 @@ export function shouldWidenThinSearch({
   if (routingType && routingType !== 'ITINERARY') return false
   if (transitCount >= minTransit) return false
   if (typeof currentWindow === 'number' && currentWindow >= widenedWindow) {
+    return false
+  }
+  if (
+    typeof arriveByMs === 'number' &&
+    typeof currentWindow === 'number' &&
+    typeof nowMs === 'number' &&
+    arriveByMs - currentWindow * 1000 <= nowMs
+  ) {
     return false
   }
   return true

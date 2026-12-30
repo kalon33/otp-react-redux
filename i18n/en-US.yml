@@ -212,6 +212,13 @@ components:
     shareDiagnosticsOn: "Share diagnostics: On"
     shareFeedback: Share feedback
     skipNavigation: Skip navigation
+  ArriveByEmptyState:
+    checking: Checking the earliest you can get there if you leave now…
+    earliestArrival: Leave now and the earliest you can get there is {time}.
+    header: Every trip that gets you there by {time} has already left
+    headerNoTime: Every trip that gets you there in time has already left
+    leaveNow: Leave now
+    noEstimate: Leave now to see the trips you can still take.
   BackToTripPlanner:
     backToTripPlanner: Back to trip planner
   BatchResultsScreen:
