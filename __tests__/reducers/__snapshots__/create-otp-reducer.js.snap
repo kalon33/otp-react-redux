@@ -57,6 +57,7 @@ Object {
       "switches": 0,
       "undo": null,
     },
+    "boardedEarlierStash": null,
     "boardingPrompt": Object {
       "chooseBus": false,
       "chooseBusError": null,
