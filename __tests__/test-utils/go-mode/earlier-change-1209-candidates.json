@@ -1,0 +1,634 @@
+{
+ "a-moa": {
+  "stopId": "1:56880",
+  "stopName": "MOA Transit Station Gate H",
+  "busArrivalEpoch": 1796841415000,
+  "tapMs": 1796840668479,
+  "itineraries": [
+   {
+    "duration": 1095,
+    "startTime": 1796841549000,
+    "endTime": 1796842644000,
+    "transfers": 0,
+    "legs": [
+     {
+      "mode": "BICYCLE",
+      "transitLeg": false,
+      "startTime": 1796841549000,
+      "endTime": 1796841600000,
+      "duration": 51,
+      "distance": 65.64,
+      "realTime": false,
+      "from": {
+       "name": "MOA Transit Station Gate H",
+       "stop": null
+      },
+      "to": {
+       "name": "Mall of America Station",
+       "stop": {
+        "gtfsId": "1:51405"
+       }
+      }
+     },
+     {
+      "mode": "TRAM",
+      "transitLeg": true,
+      "startTime": 1796841600000,
+      "endTime": 1796842323000,
+      "duration": 723,
+      "distance": 3784.82,
+      "realTime": true,
+      "trip": {
+       "gtfsId": "1:871215"
+      },
+      "route": {
+       "id": "1:901",
+       "gtfsId": "1:901",
+       "shortName": "Blue"
+      },
+      "from": {
+       "name": "Mall of America Station",
+       "stop": {
+        "gtfsId": "1:51405"
+       }
+      },
+      "to": {
+       "name": "Terminal 2 Station",
+       "stop": {
+        "gtfsId": "1:51435"
+       }
+      }
+     },
+     {
+      "mode": "BICYCLE",
+      "transitLeg": false,
+      "startTime": 1796842323000,
+      "endTime": 1796842644000,
+      "duration": 321,
+      "distance": 527.75,
+      "realTime": false,
+      "from": {
+       "name": "Terminal 2 Station",
+       "stop": {
+        "gtfsId": "1:51435"
+       }
+      },
+      "to": {
+       "name": "Minneapolis-Saint Paul International Airport, Glumack Drive, Minneapolis, MN",
+       "stop": null
+      }
+     }
+    ]
+   },
+   {
+    "duration": 946,
+    "startTime": 1796842269000,
+    "endTime": 1796843215000,
+    "transfers": 0,
+    "legs": [
+     {
+      "mode": "BICYCLE",
+      "transitLeg": false,
+      "startTime": 1796842269000,
+      "endTime": 1796842320000,
+      "duration": 51,
+      "distance": 65.64,
+      "realTime": false,
+      "from": {
+       "name": "MOA Transit Station Gate H",
+       "stop": null
+      },
+      "to": {
+       "name": "Mall of America Station",
+       "stop": {
+        "gtfsId": "1:51405"
+       }
+      }
+     },
+     {
+      "mode": "TRAM",
+      "transitLeg": true,
+      "startTime": 1796842320000,
+      "endTime": 1796842894000,
+      "duration": 574,
+      "distance": 3784.82,
+      "realTime": true,
+      "trip": {
+       "gtfsId": "1:881823"
+      },
+      "route": {
+       "id": "1:901",
+       "gtfsId": "1:901",
+       "shortName": "Blue"
+      },
+      "from": {
+       "name": "Mall of America Station",
+       "stop": {
+        "gtfsId": "1:51405"
+       }
+      },
+      "to": {
+       "name": "Terminal 2 Station",
+       "stop": {
+        "gtfsId": "1:51435"
+       }
+      }
+     },
+     {
+      "mode": "BICYCLE",
+      "transitLeg": false,
+      "startTime": 1796842894000,
+      "endTime": 1796843215000,
+      "duration": 321,
+      "distance": 527.75,
+      "realTime": false,
+      "from": {
+       "name": "Terminal 2 Station",
+       "stop": {
+        "gtfsId": "1:51435"
+       }
+      },
+      "to": {
+       "name": "Minneapolis-Saint Paul International Airport, Glumack Drive, Minneapolis, MN",
+       "stop": null
+      }
+     }
+    ]
+   }
+  ]
+ },
+ "a-winstead": {
+  "stopId": "1:52007",
+  "stopName": "82nd St E & Winstead Way",
+  "busArrivalEpoch": 1796841387317,
+  "tapMs": 1796840676304,
+  "itineraries": [
+   {
+    "duration": 946,
+    "startTime": 1796841698000,
+    "endTime": 1796842644000,
+    "transfers": 0,
+    "legs": [
+     {
+      "mode": "BICYCLE",
+      "transitLeg": false,
+      "startTime": 1796841698000,
+      "endTime": 1796841869000,
+      "duration": 171,
+      "distance": 179.24,
+      "realTime": false,
+      "from": {
+       "name": "82nd St E & Winstead Way",
+       "stop": null
+      },
+      "to": {
+       "name": "30th Ave Station",
+       "stop": {
+        "gtfsId": "1:51437"
+       }
+      }
+     },
+     {
+      "mode": "TRAM",
+      "transitLeg": true,
+      "startTime": 1796841869000,
+      "endTime": 1796842323000,
+      "duration": 454,
+      "distance": 2640.73,
+      "realTime": true,
+      "trip": {
+       "gtfsId": "1:871215"
+      },
+      "route": {
+       "id": "1:901",
+       "gtfsId": "1:901",
+       "shortName": "Blue"
+      },
+      "from": {
+       "name": "30th Ave Station",
+       "stop": {
+        "gtfsId": "1:51437"
+       }
+      },
+      "to": {
+       "name": "Terminal 2 Station",
+       "stop": {
+        "gtfsId": "1:51435"
+       }
+      }
+     },
+     {
+      "mode": "BICYCLE",
+      "transitLeg": false,
+      "startTime": 1796842323000,
+      "endTime": 1796842644000,
+      "duration": 321,
+      "distance": 527.75,
+      "realTime": false,
+      "from": {
+       "name": "Terminal 2 Station",
+       "stop": {
+        "gtfsId": "1:51435"
+       }
+      },
+      "to": {
+       "name": "Minneapolis-Saint Paul International Airport, Glumack Drive, Minneapolis, MN",
+       "stop": null
+      }
+     }
+    ]
+   },
+   {
+    "duration": 739,
+    "startTime": 1796842476000,
+    "endTime": 1796843215000,
+    "transfers": 0,
+    "legs": [
+     {
+      "mode": "BICYCLE",
+      "transitLeg": false,
+      "startTime": 1796842476000,
+      "endTime": 1796842647000,
+      "duration": 171,
+      "distance": 179.24,
+      "realTime": false,
+      "from": {
+       "name": "82nd St E & Winstead Way",
+       "stop": null
+      },
+      "to": {
+       "name": "30th Ave Station",
+       "stop": {
+        "gtfsId": "1:51437"
+       }
+      }
+     },
+     {
+      "mode": "TRAM",
+      "transitLeg": true,
+      "startTime": 1796842647000,
+      "endTime": 1796842894000,
+      "duration": 247,
+      "distance": 2640.73,
+      "realTime": true,
+      "trip": {
+       "gtfsId": "1:881823"
+      },
+      "route": {
+       "id": "1:901",
+       "gtfsId": "1:901",
+       "shortName": "Blue"
+      },
+      "from": {
+       "name": "30th Ave Station",
+       "stop": {
+        "gtfsId": "1:51437"
+       }
+      },
+      "to": {
+       "name": "Terminal 2 Station",
+       "stop": {
+        "gtfsId": "1:51435"
+       }
+      }
+     },
+     {
+      "mode": "BICYCLE",
+      "transitLeg": false,
+      "startTime": 1796842894000,
+      "endTime": 1796843215000,
+      "duration": 321,
+      "distance": 527.75,
+      "realTime": false,
+      "from": {
+       "name": "Terminal 2 Station",
+       "stop": {
+        "gtfsId": "1:51435"
+       }
+      },
+      "to": {
+       "name": "Minneapolis-Saint Paul International Airport, Glumack Drive, Minneapolis, MN",
+       "stop": null
+      }
+     }
+    ]
+   }
+  ]
+ },
+ "b-moa": {
+  "stopId": "1:56880",
+  "stopName": "MOA Transit Station Gate H",
+  "busArrivalEpoch": 1796841503000,
+  "tapMs": 1796841032613,
+  "itineraries": [
+   {
+    "duration": 852,
+    "startTime": 1796841549000,
+    "endTime": 1796842401000,
+    "transfers": 0,
+    "legs": [
+     {
+      "mode": "BICYCLE",
+      "transitLeg": false,
+      "startTime": 1796841549000,
+      "endTime": 1796841600000,
+      "duration": 51,
+      "distance": 65.64,
+      "realTime": false,
+      "from": {
+       "name": "MOA Transit Station Gate H",
+       "stop": null
+      },
+      "to": {
+       "name": "Mall of America Station",
+       "stop": {
+        "gtfsId": "1:51405"
+       }
+      }
+     },
+     {
+      "mode": "TRAM",
+      "transitLeg": true,
+      "startTime": 1796841600000,
+      "endTime": 1796842080000,
+      "duration": 480,
+      "distance": 3784.82,
+      "realTime": false,
+      "trip": {
+       "gtfsId": "1:871215"
+      },
+      "route": {
+       "id": "1:901",
+       "gtfsId": "1:901",
+       "shortName": "Blue"
+      },
+      "from": {
+       "name": "Mall of America Station",
+       "stop": {
+        "gtfsId": "1:51405"
+       }
+      },
+      "to": {
+       "name": "Terminal 2 Station",
+       "stop": {
+        "gtfsId": "1:51435"
+       }
+      }
+     },
+     {
+      "mode": "BICYCLE",
+      "transitLeg": false,
+      "startTime": 1796842080000,
+      "endTime": 1796842401000,
+      "duration": 321,
+      "distance": 527.75,
+      "realTime": false,
+      "from": {
+       "name": "Terminal 2 Station",
+       "stop": {
+        "gtfsId": "1:51435"
+       }
+      },
+      "to": {
+       "name": "Minneapolis-Saint Paul International Airport, Glumack Drive, Minneapolis, MN",
+       "stop": null
+      }
+     }
+    ]
+   },
+   {
+    "duration": 962,
+    "startTime": 1796842269000,
+    "endTime": 1796843231000,
+    "transfers": 0,
+    "legs": [
+     {
+      "mode": "BICYCLE",
+      "transitLeg": false,
+      "startTime": 1796842269000,
+      "endTime": 1796842320000,
+      "duration": 51,
+      "distance": 65.64,
+      "realTime": false,
+      "from": {
+       "name": "MOA Transit Station Gate H",
+       "stop": null
+      },
+      "to": {
+       "name": "Mall of America Station",
+       "stop": {
+        "gtfsId": "1:51405"
+       }
+      }
+     },
+     {
+      "mode": "TRAM",
+      "transitLeg": true,
+      "startTime": 1796842320000,
+      "endTime": 1796842910000,
+      "duration": 590,
+      "distance": 3784.82,
+      "realTime": true,
+      "trip": {
+       "gtfsId": "1:881823"
+      },
+      "route": {
+       "id": "1:901",
+       "gtfsId": "1:901",
+       "shortName": "Blue"
+      },
+      "from": {
+       "name": "Mall of America Station",
+       "stop": {
+        "gtfsId": "1:51405"
+       }
+      },
+      "to": {
+       "name": "Terminal 2 Station",
+       "stop": {
+        "gtfsId": "1:51435"
+       }
+      }
+     },
+     {
+      "mode": "BICYCLE",
+      "transitLeg": false,
+      "startTime": 1796842910000,
+      "endTime": 1796843231000,
+      "duration": 321,
+      "distance": 527.75,
+      "realTime": false,
+      "from": {
+       "name": "Terminal 2 Station",
+       "stop": {
+        "gtfsId": "1:51435"
+       }
+      },
+      "to": {
+       "name": "Minneapolis-Saint Paul International Airport, Glumack Drive, Minneapolis, MN",
+       "stop": null
+      }
+     }
+    ]
+   }
+  ]
+ },
+ "b-winstead": {
+  "stopId": "1:52007",
+  "stopName": "82nd St E & Winstead Way",
+  "busArrivalEpoch": 1796841318000,
+  "tapMs": 1796841039615,
+  "itineraries": [
+   {
+    "duration": 792,
+    "startTime": 1796841609000,
+    "endTime": 1796842401000,
+    "transfers": 0,
+    "legs": [
+     {
+      "mode": "BICYCLE",
+      "transitLeg": false,
+      "startTime": 1796841609000,
+      "endTime": 1796841780000,
+      "duration": 171,
+      "distance": 179.24,
+      "realTime": false,
+      "from": {
+       "name": "82nd St E & Winstead Way",
+       "stop": null
+      },
+      "to": {
+       "name": "30th Ave Station",
+       "stop": {
+        "gtfsId": "1:51437"
+       }
+      }
+     },
+     {
+      "mode": "TRAM",
+      "transitLeg": true,
+      "startTime": 1796841780000,
+      "endTime": 1796842080000,
+      "duration": 300,
+      "distance": 2640.73,
+      "realTime": false,
+      "trip": {
+       "gtfsId": "1:871215"
+      },
+      "route": {
+       "id": "1:901",
+       "gtfsId": "1:901",
+       "shortName": "Blue"
+      },
+      "from": {
+       "name": "30th Ave Station",
+       "stop": {
+        "gtfsId": "1:51437"
+       }
+      },
+      "to": {
+       "name": "Terminal 2 Station",
+       "stop": {
+        "gtfsId": "1:51435"
+       }
+      }
+     },
+     {
+      "mode": "BICYCLE",
+      "transitLeg": false,
+      "startTime": 1796842080000,
+      "endTime": 1796842401000,
+      "duration": 321,
+      "distance": 527.75,
+      "realTime": false,
+      "from": {
+       "name": "Terminal 2 Station",
+       "stop": {
+        "gtfsId": "1:51435"
+       }
+      },
+      "to": {
+       "name": "Minneapolis-Saint Paul International Airport, Glumack Drive, Minneapolis, MN",
+       "stop": null
+      }
+     }
+    ]
+   },
+   {
+    "duration": 755,
+    "startTime": 1796842476000,
+    "endTime": 1796843231000,
+    "transfers": 0,
+    "legs": [
+     {
+      "mode": "BICYCLE",
+      "transitLeg": false,
+      "startTime": 1796842476000,
+      "endTime": 1796842647000,
+      "duration": 171,
+      "distance": 179.24,
+      "realTime": false,
+      "from": {
+       "name": "82nd St E & Winstead Way",
+       "stop": null
+      },
+      "to": {
+       "name": "30th Ave Station",
+       "stop": {
+        "gtfsId": "1:51437"
+       }
+      }
+     },
+     {
+      "mode": "TRAM",
+      "transitLeg": true,
+      "startTime": 1796842647000,
+      "endTime": 1796842910000,
+      "duration": 263,
+      "distance": 2640.73,
+      "realTime": true,
+      "trip": {
+       "gtfsId": "1:881823"
+      },
+      "route": {
+       "id": "1:901",
+       "gtfsId": "1:901",
+       "shortName": "Blue"
+      },
+      "from": {
+       "name": "30th Ave Station",
+       "stop": {
+        "gtfsId": "1:51437"
+       }
+      },
+      "to": {
+       "name": "Terminal 2 Station",
+       "stop": {
+        "gtfsId": "1:51435"
+       }
+      }
+     },
+     {
+      "mode": "BICYCLE",
+      "transitLeg": false,
+      "startTime": 1796842910000,
+      "endTime": 1796843231000,
+      "duration": 321,
+      "distance": 527.75,
+      "realTime": false,
+      "from": {
+       "name": "Terminal 2 Station",
+       "stop": {
+        "gtfsId": "1:51435"
+       }
+      },
+      "to": {
+       "name": "Minneapolis-Saint Paul International Airport, Glumack Drive, Minneapolis, MN",
+       "stop": null
+      }
+     }
+    ]
+   }
+  ]
+ }
+}
