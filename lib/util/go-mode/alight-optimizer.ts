@@ -7,7 +7,13 @@ import {
 } from '../itinerary'
 
 import { calculateDistance } from './position-matching'
-import { decodeTripShape, metersPastOnShape } from './geometry'
+import {
+  decodeTripShape,
+  metersPastOnShape,
+  projectForwardOnShape,
+  SHAPE_NEAR_M,
+  stopPositionsOnShape
+} from './geometry'
 import { getLegRouteId } from './departure-anchor'
 import { legTripId } from './leg-merge'
 
@@ -422,6 +428,8 @@ export interface DownstreamStop {
 }
 
 interface LatLon {
+  /** The fix's reported accuracy, metres, when it came from a GPS fix. */
+  accuracy?: number | null
   lat: number
   lon: number
 }
@@ -494,8 +502,233 @@ function isPastStop(
 }
 
 /**
+ * A fix this coarse, or coarser, never overrules the feed's next stop (77.1):
+ * it cannot say which side of a stop the rider is on.
+ */
+export const ANCHOR_FIX_ACCURACY_MAX_M = 50
+
+/** Is `userPos` good enough to place the rider against a stop? */
+function fixIsSharp(userPos: LatLon | null | undefined): userPos is LatLon {
+  if (!userPos) return false
+  if (!Number.isFinite(userPos.lat) || !Number.isFinite(userPos.lon)) {
+    return false
+  }
+  // Unknown accuracy is taken at its word (a test's bare point, a sim);
+  // a non-finite one (an old fix, anchorFixOf) is no evidence at all.
+  const acc = userPos.accuracy
+  return (
+    acc == null || (Number.isFinite(acc) && acc <= ANCHOR_FIX_ACCURACY_MAX_M)
+  )
+}
+
+/**
+ * The stop the bus is heading to, by the RIDER's fix, when the feed's
+ * `nextStopId` names one the rider is already past (77.1) — else `feedIdx`.
+ *
+ * 2026-12-09 12:13:39 (session `mxgfreod-33mc2s`): the 546's last feed frame
+ * was 52 s old and still named 98th St W & James Circle as its next stop. The
+ * rider, on the bus, stood at 98th & Humboldt — 228 m PAST it, on a 4 m fix.
+ * Trusting the frame put James Circle at the top of the get-off list, and the
+ * trip the rider started from it opened its 546 leg at 100 %.
+ *
+ * The feed loses only to a fix that says so plainly: sharp (accuracy within
+ * ANCHOR_FIX_ACCURACY_MAX_M), on the run's own shape (within SHAPE_NEAR_M, or
+ * its own accuracy if wider), and past the feed's stop by more than
+ * ANCHOR_PAST_STOP_M and by more than its own accuracy. The answer is then the
+ * first stop the rider is not more than ANCHOR_PAST_STOP_M past — the same
+ * "at a stop" allowance as 75.8 and the Confirm's re-check (64.1). A rider
+ * still SHORT of the feed's stop is never moved: the bus is approaching it,
+ * and that is what the feed is for (22.1's rider was 2.6 km short of it).
+ * No shape, no fix, or past the end of the run: the feed stands.
+ */
+export function riderAnchorIndex(
+  stopTimes: TripStopTime[],
+  feedIdx: number,
+  userPos: LatLon | null | undefined,
+  shape: Array<[number, number]> | null | undefined
+): number {
+  return (
+    placeRiderPastFeedStop(stopTimes, feedIdx, userPos, shape)?.ahead ?? feedIdx
+  )
+}
+
+/**
+ * riderAnchorIndex's measurement: null when the feed's stop stands, else the
+ * first stop the rider is not more than ANCHOR_PAST_STOP_M past (`ahead`) and
+ * the last stop they have reached, counting one up to ANCHOR_PAST_STOP_M
+ * ahead of them as reached (`reached`, never before the feed's stop).
+ */
+function placeRiderPastFeedStop(
+  stopTimes: TripStopTime[],
+  feedIdx: number,
+  userPos: LatLon | null | undefined,
+  shape: Array<[number, number]> | null | undefined
+): { ahead: number; reached: number } | null {
+  if (feedIdx < 0 || feedIdx >= stopTimes.length) return null
+  if (!shape?.length || !fixIsSharp(userPos)) return null
+  const positions = stopPositionsOnShape(
+    shape,
+    stopTimes.map((st) => st.stop ?? null)
+  )
+  const feedPos = positions[feedIdx]
+  if (!feedPos) return null
+  // Searched forward of the stop BEFORE the feed's, so a rider still between
+  // the two is found there (negative "past") rather than further on.
+  let from: typeof positions[number] = null
+  for (let i = feedIdx - 1; i >= 0 && !from; i--) from = positions[i]
+  const point = projectForwardOnShape(
+    shape,
+    [userPos.lat, userPos.lon],
+    from ?? 0
+  )
+  if (!point) return null
+  const acc = Number.isFinite(userPos.accuracy)
+    ? (userPos.accuracy as number)
+    : 0
+  if (point.offM > Math.max(SHAPE_NEAR_M, acc)) return null
+  if (point.alongM - feedPos.alongM <= Math.max(ANCHOR_PAST_STOP_M, acc)) {
+    return null
+  }
+  let reached = feedIdx
+  for (let i = feedIdx + 1; i < stopTimes.length; i++) {
+    const pos = positions[i]
+    if (!pos) continue
+    if (pos.alongM <= point.alongM + ANCHOR_PAST_STOP_M) reached = i
+    if (pos.alongM >= point.alongM - ANCHOR_PAST_STOP_M) {
+      return { ahead: i, reached }
+    }
+  }
+  // Past the end of the run: nothing ahead to move to.
+  return null
+}
+
+/**
+ * Is `stop` where the rider is standing — within ANCHOR_PAST_STOP_M of a
+ * sharp fix (77.1)? Never a place to get off: the trip built to it ends where
+ * it starts. On 2026-12-09 the Confirm's re-check took 98th & Humboldt, 5 m
+ * from the rider, as "the first stop ahead", and the 546 leg built to it
+ * opened at 100 % and handed the rider "Board 539" while still on the 546.
+ */
+export function stopIsUnderfoot(
+  stop: { lat?: number | null; lon?: number | null } | null | undefined,
+  userPos: LatLon | null | undefined
+): boolean {
+  if (stop?.lat == null || stop?.lon == null || !fixIsSharp(userPos)) {
+    return false
+  }
+  return (
+    calculateDistance(userPos.lat, userPos.lon, stop.lat, stop.lon) <=
+    ANCHOR_PAST_STOP_M
+  )
+}
+
+/**
+ * The get-off candidates without the stop(s) under the rider's feet (77.1):
+ * leading stops of `downstream` within ANCHOR_PAST_STOP_M of a sharp fix.
+ * Only the leading ones — a loop that comes back past the rider later is
+ * another visit, and not this function's business.
+ */
+export function dropStopsUnderfoot<T extends { stop: TripStop }>(
+  downstream: T[],
+  userPos: LatLon | null | undefined
+): T[] {
+  let skip = 0
+  while (
+    skip < downstream.length &&
+    stopIsUnderfoot(downstream[skip].stop, userPos)
+  ) {
+    skip++
+  }
+  return skip ? downstream.slice(skip) : downstream
+}
+
+/**
+ * Where an aboard leg on `trip` starts — as buildOnboardItinerary boards it:
+ * the bus's next stop, else the stop nearest the rider; 0 with neither.
+ *
+ * When a sharp fix is past the feed's next stop (77.1) the leg starts at the
+ * last stop the RIDER has reached instead (the stop they are at, within
+ * ANCHOR_PAST_STOP_M, or the one they last passed) — not the stop ahead, so
+ * the rider is on the leg rather than short of its first vertex (22.1's
+ * "2379m from route"). On 2026-12-09 that is Humboldt, where the rider stood,
+ * rather than the frame's James Circle 228 m behind. The 2026-09-22 boarded-
+ * earlier splice (no-replan-at-transit-pace-0922) keeps its Lake St start:
+ * the rider was 250 m past it and Lake St is still the last stop reached.
+ */
+export function onboardBoardIndex(
+  trip: { geometry?: { points?: string } | null; stopTimes?: any[] } | null,
+  nextStopId: string | null | undefined,
+  userPos: LatLon | null | undefined
+): number {
+  const stopTimes: any[] = trip?.stopTimes || []
+  if (nextStopId) {
+    const i = stopTimes.findIndex((st: any) => st.stop?.id === nextStopId)
+    if (i >= 0) {
+      const placed = placeRiderPastFeedStop(
+        stopTimes,
+        i,
+        userPos,
+        userPos ? decodeTripShape(trip as any) : null
+      )
+      return placed ? placed.reached : i
+    }
+    return 0
+  }
+  if (!userPos) return 0
+  let boardIdx = 0
+  let bestDist = Infinity
+  stopTimes.forEach((st: any, i: number) => {
+    if (st.stop?.lat == null || st.stop?.lon == null) return
+    const d = calculateDistance(
+      userPos.lat,
+      userPos.lon,
+      st.stop.lat,
+      st.stop.lon
+    )
+    if (d < bestDist) {
+      bestDist = d
+      boardIdx = i
+    }
+  })
+  return boardIdx
+}
+
+/**
+ * Would an aboard leg on `trip` to this alight stop end where the rider
+ * already is, or behind them (77.1)? True only on evidence: a sharp fix, the
+ * trip's shape, and the stop placed on it no more than ANCHOR_PAST_STOP_M
+ * ahead of the fix. buildOnboardItinerary's roll-back would otherwise build
+ * that leg — ending at or behind the rider — and the tick reads it as done on
+ * its first pass. Callers refuse such a stop instead. Without the evidence
+ * (no fix, no shape, a stop not on the trip) the answer is false and nothing
+ * changes.
+ */
+export function aboardLegEndsAtRider(
+  trip: { geometry?: { points?: string } | null; stopTimes?: any[] } | null,
+  nextStopId: string | null | undefined,
+  alight: { stopId?: string | null; stopName?: string | null },
+  userPos: LatLon | null | undefined
+): boolean {
+  const stopTimes: any[] = trip?.stopTimes || []
+  if (!stopTimes.length || !fixIsSharp(userPos)) return false
+  const alightIdx = findStopTimeIndex(stopTimes, alight.stopId, alight.stopName)
+  if (alightIdx < 0) return false
+  const shape = decodeTripShape(trip)
+  if (!shape) return false
+  const boardIdx = onboardBoardIndex(trip, nextStopId, userPos)
+  const past = metersPastOnShape(shape, {
+    anchorIndex: Math.max(0, Math.min(boardIdx, alightIdx) - 1),
+    point: [userPos.lat, userPos.lon],
+    stopIndex: alightIdx,
+    stops: stopTimes.map((st: any) => st?.stop ?? null)
+  })
+  return past != null && past >= -ANCHOR_PAST_STOP_M
+}
+
+/**
  * Find the index of the stop the bus is currently heading to (its anchor):
- * 1. Prefer the vehicle's reported nextStopId.
+ * 1. Prefer the vehicle's reported nextStopId — unless a sharp fix on the
+ *    run's shape is past it (riderAnchorIndex, 77.1).
  * 2. Otherwise the stop nearest the rider's GPS position — or the stop after
  *    it, when the rider is already past it along the run (75.8).
  * 3. Otherwise ANCHOR_UNKNOWN — NOT index 0.
@@ -524,7 +757,7 @@ function findAnchorIndex(
 ): number {
   if (nextStopId) {
     const idx = stopTimes.findIndex((st) => st.stop?.id === nextStopId)
-    if (idx >= 0) return idx
+    if (idx >= 0) return riderAnchorIndex(stopTimes, idx, userPos, shape)
   }
   if (userPos) {
     let bestIdx = 0
@@ -970,6 +1203,15 @@ export interface AlightOption {
 const TIE_MS = 180000
 
 /**
+ * "Getting off for a change" (77.4): inside the tie bucket, two options that
+ * catch the SAME onward vehicle are told apart by spare time at the change. An
+ * option whose spare time is at least this much below the group's best is
+ * demoted below the rest of the bucket (ahead of street metres, behind route
+ * and transfers). Inclusive: exactly two minutes counts.
+ */
+export const EARLIER_CHANGE_MIN_SLACK_MS = 120000
+
+/**
  * How far before the rider is off the bus an onward plan may depart and still
  * count as catchable. The same 60 s call as DEPARTURE_OVERDUE_GRACE_MS in
  * departure-anchor.ts, deliberately a separate constant — that one means "a
@@ -1096,6 +1338,49 @@ export function accessStreetMeters(itin: Itinerary): number {
 }
 
 /**
+ * Spare time at the change for an onward plan: when the first onward transit
+ * leg (one not on the rider's own trip) starts, minus when the rider can be at
+ * its boarding point — the bus's arrival at the alight stop (or the end of an
+ * own-trip leg the plan starts with) plus the durations of the street legs in
+ * between. OTP's street-leg start times are NOT used: it schedules them
+ * just-in-time, so they say nothing about how early the rider gets there.
+ * Null when it cannot be told: no onward leg, no trip id on it, a floored bus
+ * arrival (17.6), or a non-finite number.
+ */
+export function changeSlackMs(
+  option: {
+    arrivalIsFloor?: boolean
+    busArrivalEpoch: number
+    itinerary: Itinerary
+  },
+  boardedTripId?: string | null
+): number | null {
+  if (option.arrivalIsFloor) return null
+  let ref = Number(option.busArrivalEpoch)
+  if (!Number.isFinite(ref)) return null
+  for (const leg of (option.itinerary?.legs || []) as any[]) {
+    if (leg.transitLeg) {
+      const tripId = legTripId(leg)
+      if (boardedTripId && tripId === boardedTripId) {
+        const end = Number(leg.endTime)
+        if (Number.isFinite(end)) ref = Math.max(ref, end)
+        continue
+      }
+      if (!tripId) return null
+      const start = Number(leg.startTime)
+      if (!Number.isFinite(start)) return null
+      return start - ref
+    }
+    const dur = Number.isFinite(Number(leg.duration))
+      ? Number(leg.duration) * 1000
+      : Number(leg.endTime) - Number(leg.startTime)
+    if (!Number.isFinite(dur)) return null
+    ref += dur
+  }
+  return null
+}
+
+/**
  * Order two scored options against the best arrival in the list. Options that
  * arrive within TIE_MS of `bestArrival` form one bucket and sit above everything
  * later; inside the bucket the order is the rider's own route, then fewer
@@ -1128,10 +1413,44 @@ function compareAlightOptions(
     }
     const dT = (a.itinerary.transfers ?? 0) - (b.itinerary.transfers ?? 0)
     if (dT !== 0) return dT
+    const dS = Number(!!a.slackDemoted) - Number(!!b.slackDemoted)
+    if (dS !== 0) return dS
     const dW = accessStreetMeters(a.itinerary) - accessStreetMeters(b.itinerary)
     if (dW !== 0) return dW
   }
   return a.arrival - b.arrival
+}
+
+/**
+ * Flag, inside the tie bucket and per onward trip, the options with at least
+ * EARLIER_CHANGE_MIN_SLACK_MS less spare time than the group's best. A
+ * precomputed flag rather than a pairwise "2 min more" test, which is not
+ * transitive. Options with unknown slack are never flagged and never count.
+ */
+function markSlackDemoted(
+  scored: ScoredAlightOption[],
+  bestArrival: number,
+  boardedTripId?: string | null
+): void {
+  const groups = new Map<string, Array<[ScoredAlightOption, number]>>()
+  scored.forEach((o) => {
+    if (o.arrival - bestArrival > TIE_MS) return
+    const slack = changeSlackMs(o, boardedTripId)
+    if (slack === null) return
+    const leg = (o.itinerary.legs || []).find(
+      (l: any) =>
+        l.transitLeg && !(boardedTripId && legTripId(l) === boardedTripId)
+    )
+    const key = leg ? legTripId(leg) : null
+    if (!key) return
+    groups.set(key, [...(groups.get(key) || []), [o, slack]])
+  })
+  groups.forEach((members) => {
+    const best = Math.max(...members.map(([, s]) => s))
+    members.forEach(([o, s]) => {
+      if (best - s >= EARLIER_CHANGE_MIN_SLACK_MS) o.slackDemoted = true
+    })
+  })
 }
 
 /** A lightweight signature of an onward journey (mode + route + endpoints per
@@ -1181,7 +1500,11 @@ export function journeySignature(stopId: string, itinerary: Itinerary): string {
 }
 
 /** An option carrying the total arrival it was scored on. */
-export type ScoredAlightOption = AlightOption & { arrival: number }
+export type ScoredAlightOption = AlightOption & {
+  arrival: number
+  /** Set by rankAlightOptions (77.4); see EARLIER_CHANGE_MIN_SLACK_MS. */
+  slackDemoted?: boolean
+}
 
 /** The trip the rider is physically aboard, as the relay fold needs it. */
 export interface BoardedTrip {
@@ -1397,6 +1720,7 @@ export function rankAlightOptions(
   })
 
   const bestArrival = scored.reduce((m, o) => Math.min(m, o.arrival), Infinity)
+  markSlackDemoted(scored, bestArrival, boarded?.tripId)
   scored.sort((a, b) => compareAlightOptions(a, b, keepRouteId, bestArrival))
 
   // An onward plan that ends with a token bus hop does not get to sit above the
@@ -1437,7 +1761,10 @@ export function rankAlightOptions(
   // bucket; this only matters when keep-route options crowd it out.
   if (ranked.length >= limit && deduped.length > ranked.length) {
     const inBucket = deduped.filter((o) => o.arrival - bestArrival <= TIE_MS)
-    const least = inBucket.reduce<ScoredAlightOption | null>(
+    const pool = inBucket.some((o) => !o.slackDemoted)
+      ? inBucket.filter((o) => !o.slackDemoted)
+      : inBucket
+    const least = pool.reduce<ScoredAlightOption | null>(
       (m, o) =>
         !m || accessStreetMeters(o.itinerary) < accessStreetMeters(m.itinerary)
           ? o

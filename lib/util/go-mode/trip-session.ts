@@ -283,6 +283,14 @@ export interface TripSession {
   lastTurnCardKey: string | null
 
   /**
+   * The last fix fine enough to move the trip (not `isCoarseFix`). The
+   * rider's ground step is measured from it, not from `tracking.lastPosition`,
+   * which also holds coarse fixes — measured from a 1414 m fix, the next good
+   * fix would earn a jump budget for a step nobody took (backlog 80.1).
+   */
+  lastUsableFix: GeolocationPosition | null
+
+  /**
    * Identifies the lock-screen Live Activity this Go Mode session owns, so a
    * card left running by a previous session (a page reload mid-trip: the web
    * layer restarts, the OS's activity does not) is recognised as somebody
@@ -435,6 +443,14 @@ export interface TripSession {
   riderPace: RiderPace
 
   /**
+   * The run the rider picked by hand for the boarding ahead ("Use this"), as a
+   * gtfsId — what `manualDepartureLock` is for. A re-plan that still boards it
+   * keeps the lock; one that does not drops both (82.1). Null when there is no
+   * pick, or the pick was a reset to the plan's own bus.
+   */
+  riderPickedTripId: string | null
+
+  /**
    * The sparse ride-level companion to riderSpeedSamples: one peak moving fix
    * per minute of riding, fed from the same gate. It is what puts a floor under
    * the short-window median so a downtown crawl cannot time a whole access leg
@@ -540,6 +556,7 @@ export function createTripSession(): TripSession {
     lastRerouteSnapshotAt: 0,
     lastTransitionedLegIndex: null,
     lastTurnCardKey: null,
+    lastUsableFix: null,
     liveActivityTripId: null,
     liveBoardTimerId: null,
     manualDepartureLock: false,
@@ -563,6 +580,7 @@ export function createTripSession(): TripSession {
     riderDeniedBoardingAtMs: null,
     riderFixRing: [],
     riderPace: {},
+    riderPickedTripId: null,
     riderSpeedAnchor: [],
     riderSpeedSamples: [],
     ridingHeldByVehicle: false,

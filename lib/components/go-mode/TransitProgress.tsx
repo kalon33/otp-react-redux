@@ -1,7 +1,7 @@
 import { connect } from 'react-redux'
 import { humanizeDistanceStringImperial } from '@opentripplanner/humanize-distance'
 import { useIntl } from 'react-intl'
-import React, { useRef } from 'react'
+import React from 'react'
 import type { Leg } from '@opentripplanner/types'
 
 import * as goModeActions from '../../actions/go-mode'
@@ -15,6 +15,8 @@ import { getLegRouteId } from '../../util/go-mode/departure-anchor'
 import { getModeIcon } from '../../util/go-mode/mode-icon'
 import {
   isWaitingForDeparture,
+  lastTripSighting,
+  noteTripSighting,
   waitingBusStatus
 } from '../../util/go-mode/waiting-at-stop'
 import { legBoard } from '../../util/go-mode/live-itinerary'
@@ -58,7 +60,6 @@ import RealtimeTime from './RealtimeTime'
 
 interface Props {
   advanceToLeg: (legIndex: number) => void
-  emptyPolls: number
   leg: Leg
   liveLegTimes?: Record<number, LiveLegTime>
   /** "On a different bus?" (51.1) — offered only while waiting at the stop. */
@@ -72,6 +73,14 @@ interface Props {
   progress: TripProgress
   /** goMode.riding — the evidenced fact that the rider is aboard this leg. */
   riding?: { legIndex: number } | null
+  /**
+   * transitIndex.routes[legRoute].emptyVehiclePolls — consecutive EMPTY vehicle
+   * responses for this leg's route, counted once per response by the reducer
+   * (27.2). Not goMode.vehicleMatch.emptyPolls: the matcher bumps that on
+   * every tick (~1/s) as well as every poll, so one empty response used to
+   * push it past NO_LIVE_VEHICLE_POLLS and flash "No live bus data".
+   */
+  routeEmptyPolls: number
   /** transitIndex.trips[tripId] — the trip's stop order, when fetched. */
   tripRecord?: {
     stopTimes?: Array<{ stop?: { gtfsId?: string; id?: string } }>
@@ -93,7 +102,6 @@ function legTripId(leg: Leg | null | undefined): string | null {
 
 const TransitProgress = ({
   advanceToLeg,
-  emptyPolls,
   leg,
   liveLegTimes,
   onChooseBus,
@@ -102,35 +110,35 @@ const TransitProgress = ({
   planStopOffer,
   progress,
   riding,
+  routeEmptyPolls,
   tripRecord,
   tripVehicle,
   vehicleMatch
 }: Props) => {
   const intl = useIntl()
 
-  // A vehicle poll that comes back EMPTY $sets the route's list to nothing
-  // (15 of 124 polls on 2026-09-21), so the trip's bus vanishes for one poll.
-  // Carry its last record across the gap — same rule as the tick's
-  // session.lastBoardVehicle: same trip, bounded by VEHICLE_RECORD_STALE_SEC,
-  // and waitingBusStatus re-ages it from the feed's own timestamp.
-  const lastTripVehicle = useRef<{ at: number; v: VehiclePosition } | null>(
-    null
-  )
   // The tick's clock, which every epoch on this card was measured on (75.29,
   // as 10.4 did for ReturnCountdownCard): the wall clock on a ride, the
   // simulated one in a replay — where Date.now() put every board time in the
   // past, so the platform card never said "waiting".
   const nowMs = goModeActions.goModeNowMs()
   const tripId = legTripId(leg)
-  if (tripVehicle && tripVehicle.tripId === tripId) {
-    lastTripVehicle.current = { at: nowMs, v: tripVehicle }
-  } else if (
-    lastTripVehicle.current &&
-    (lastTripVehicle.current.v.tripId !== tripId ||
-      nowMs - lastTripVehicle.current.at > VEHICLE_RECORD_STALE_SEC * 1000)
-  ) {
-    lastTripVehicle.current = null
-  }
+  // The trip's own bus, as this phone last held it (80.2). The sighting
+  // memory outlives this card (it remounts at every leg change) and the
+  // route's list (it empties once the reducer's 25.4 carry runs out), which
+  // is what lets the wait tell "seen earlier this trip" from "never seen".
+  noteTripSighting(tripId, tripVehicle, nowMs)
+  const sighting = lastTripSighting(tripId, nowMs)
+  // Past the carry, the remembered record still stands in for a short gap —
+  // same rule as the tick's session.lastBoardVehicle: bounded by
+  // VEHICLE_RECORD_STALE_SEC from when it was held, and waitingBusStatus
+  // re-ages it from the feed's own timestamp.
+  const heldRecord =
+    tripVehicle && tripVehicle.tripId === tripId
+      ? tripVehicle
+      : sighting && nowMs - sighting.atMs <= VEHICLE_RECORD_STALE_SEC * 1000
+      ? sighting.record
+      : null
 
   /**
    * The rider is at the stop, not on the bus.
@@ -205,7 +213,7 @@ const TransitProgress = ({
         boardStopId: leg.from?.stop?.gtfsId ?? null,
         boardStopLatLon: leg.from ?? null,
         nowMs,
-        record: tripVehicle ?? lastTripVehicle.current?.v ?? null,
+        record: heldRecord,
         tripStopIds: tripStopIdsInOrder(tripRecord ?? null)
       })
     : null
@@ -268,9 +276,17 @@ const TransitProgress = ({
     Math.min(100, Number(progress.currentLegProgress) || 0)
   )
   const noLiveData =
-    !(waiting && emptyPolls < NO_LIVE_VEHICLE_POLLS) &&
+    !(waiting && routeEmptyPolls < NO_LIVE_VEHICLE_POLLS) &&
     !(beforeDeparture && !boardTime.isFloor) &&
-    emptyPolls >= NO_LIVE_VEHICLE_POLLS
+    routeEmptyPolls >= NO_LIVE_VEHICLE_POLLS
+  /**
+   * The trip's bus was seen earlier this trip and its record has since gone
+   * stale (80.2): say nothing about the bus until it shows up again — the
+   * rider's call, cycle 41. "Not broadcasting yet" would be false (it was),
+   * and an aged sighting would read as a position. The board time above,
+   * from the stop's predictions, stands on its own.
+   */
+  const seenThenQuiet = waiting && !busStatus && sighting != null
 
   return (
     <TransitContainer>
@@ -439,11 +455,11 @@ const TransitProgress = ({
           {/* A fresh confirmed/high match renders the badge above; anything
               else — including a confirmed match gone stale — gets the honest
               status line. */}
-          {!busStatus && !isTracking && leg.transitLeg && (
+          {!busStatus && !isTracking && !seenThenQuiet && leg.transitLeg && (
             <LocatingIndicator $tone={noLiveData ? 'warn' : undefined}>
-              {waiting && emptyPolls < NO_LIVE_VEHICLE_POLLS
-                ? // Waiting, and the feed has nothing for this trip: the bus
-                  // is not broadcasting yet. The header above already prints
+              {waiting && routeEmptyPolls < NO_LIVE_VEHICLE_POLLS
+                ? // Waiting, and the phone has never held a positioned record
+                  // for this trip: the bus is not broadcasting yet. The header above already prints
                   // the departure time, so this line does not repeat it.
                   intl.formatMessage({
                     defaultMessage: 'Bus not broadcasting yet',
@@ -466,7 +482,7 @@ const TransitProgress = ({
                       })
                     }
                   )
-                : emptyPolls >= NO_LIVE_VEHICLE_POLLS
+                : routeEmptyPolls >= NO_LIVE_VEHICLE_POLLS
                 ? // The route publishes no live vehicle positions (or the
                   // feed is down). Stop promising a match that will never
                   // arrive — stop progress still comes from GPS.
@@ -571,13 +587,14 @@ const TransitProgress = ({
 const mapStateToProps = (state: any, ownProps: { leg: Leg }) => {
   const tripId = legTripId(ownProps.leg)
   const transitIndex = state.otp?.transitIndex
-  const vehicles: VehiclePosition[] | undefined =
-    transitIndex?.routes?.[getLegRouteId(ownProps.leg) ?? '']?.vehicles
+  const route = transitIndex?.routes?.[getLegRouteId(ownProps.leg) ?? '']
+  const vehicles: VehiclePosition[] | undefined = route?.vehicles
   return {
-    emptyPolls: state.otp?.goMode?.vehicleMatch?.emptyPolls || 0,
     liveLegTimes: state.otp?.goMode?.liveLegTimes || {},
     planStopOffer: state.otp?.goMode?.planStopOffer ?? null,
     riding: state.otp?.goMode?.riding || null,
+    // Per response, the reducer's count (27.2) — see Props.routeEmptyPolls.
+    routeEmptyPolls: route?.emptyVehiclePolls || 0,
     tripRecord: tripId ? transitIndex?.trips?.[tripId] ?? null : null,
     tripVehicle:
       tripId && Array.isArray(vehicles)

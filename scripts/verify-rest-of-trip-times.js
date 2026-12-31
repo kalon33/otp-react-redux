@@ -354,7 +354,8 @@ async function main() {
         .reduce((acc, l) => acc + (l.duration || 0), 0),
       ridingLegIndex: g.riding?.legIndex,
       ridingTripId: g.riding?.tripId,
-      timeRemaining: g.progress?.timeRemaining
+      timeRemaining: g.progress?.timeRemaining,
+      transitLegCount: legs.filter((l) => l.transitLeg).length
     }
   })
   const nowMs = Date.now()
@@ -539,12 +540,20 @@ async function main() {
 
   const failures = []
 
+  // 61.1: on the bus being ridden the app says "Every N min" with no "next"
+  // (the rider's choice: there is no next departure to catch). When the sheet's
+  // only transit leg is that bus, a "next" there is a failure.
+  const onlyLegRidden =
+    app.transitLegCount === 1 && app.busIdx === app.ridingLegIndex
+  console.log(`only transit leg is the ridden one: ${onlyLegRidden}`)
   frequencyLines.forEach((line) => {
     if (
-      !/^(Every \d+ min, next |Next |No later run before )/.test(line) ||
+      !/^(Every \d+ min(, next .+)?$|Next |No later run before )/.test(line) ||
       /miss|\+/i.test(line)
     ) {
       failures.push(`frequency line not in the rider's wording: "${line}"`)
+    } else if (onlyLegRidden && /^Every \d+ min, next /.test(line)) {
+      failures.push(`frequency line offers "next" on the ridden bus: "${line}"`)
     }
   })
 

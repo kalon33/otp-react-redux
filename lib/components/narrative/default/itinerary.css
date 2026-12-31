@@ -120,8 +120,12 @@
 .metro-itin.expanded div.header button:not(.active) {
   text-decoration: underline;
 }
-.metro-itin.expanded div.header button:not(.active):hover {
-  color: #090909ef;
+/* Pointer devices only, and never the departure times: a phone keeps :hover
+   on the button last tapped, which turned its text near-black (82.2). */
+@media (hover: hover) {
+  .metro-itin.expanded div.header button:not(.active):not(.timeInfo):hover {
+    color: var(--tn-text);
+  }
 }
 
 @keyframes pulse-opacity {

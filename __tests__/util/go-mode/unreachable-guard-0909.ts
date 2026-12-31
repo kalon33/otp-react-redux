@@ -1,17 +1,18 @@
 import FakeTimers from '@sinonjs/fake-timers'
 
 import {
+  advanceToLeg,
+  endGoMode,
+  handlePositionUpdate,
+  quietReplanAccessLeg
+} from '../../../lib/actions/go-mode'
+import {
   DESTINATION_REPLAN_MOTION_MIN_M,
   DESTINATION_STALL_REPLANS,
   destinationStalled,
   noteDestinationDistance,
   noteReplanAttempt
 } from '../../../lib/util/go-mode/destination-progress'
-import {
-  endGoMode,
-  handlePositionUpdate,
-  quietReplanAccessLeg
-} from '../../../lib/actions/go-mode'
 import { fetchOnboardCandidatePlan } from '../../../lib/actions/apiV2'
 import { haversineDistance } from '../../../lib/util/go-mode/geometry'
 import fixture from '../../../lib/util/go-mode/replay/fixtures/ride2-orange-0905.json'
@@ -295,6 +296,11 @@ describe('the destination that was reachable all along (2026-09-09)', () => {
       mockedFetch.mockReset()
       dateFaker = FakeTimers.install({ now: at('09:36:39'), toFake: ['Date'] })
       store = makeStore()
+      // The trip is on its last leg (routeMatch above), so the session says
+      // so too: since 77.2 the tick no longer steps over the bus leg on the
+      // rider's position alone, and a session still at leg 0 would hold this
+      // rider on the access leg.
+      store.run(advanceToLeg(2))
     })
     afterEach(() => {
       store?.setRunThunks(false)

@@ -202,8 +202,9 @@ async function main() {
   if (frequency.lines.length > frequency.transitLegs) {
     throw new Error('more frequency lines than transit legs (58.1)')
   }
+  // A bare "Every N min" is the ridden leg's wording (61.1).
   const COPY =
-    /^(Every \d+ min, next \S+(\s[AP]M)?|Next \S+(\s[AP]M)?(, \S+(\s[AP]M)?)?|No later run before \S+(\s[AP]M)?)$/
+    /^(Every \d+ min(, next \S+(\s[AP]M)?)?|Next \S+(\s[AP]M)?(, \S+(\s[AP]M)?)?|No later run before \S+(\s[AP]M)?)$/
   frequency.lines.forEach((line) => {
     if (!COPY.test(line) || /miss|\+/i.test(line)) {
       throw new Error(`frequency line not in the rider's wording: "${line}"`)

@@ -262,6 +262,28 @@ describe('actions > api-utils > shouldWidenThinSearch', () => {
       false
     )
   })
+
+  it('skips an arrive-by search whose wider hours have all left (79.1)', () => {
+    // Arrive by 12:30; the wider window adds 08:30-10:30 only.
+    const arriveByMs = Date.UTC(2026, 11, 22, 18, 30)
+    const at = (h: number, m: number) => Date.UTC(2026, 11, 22, h + 6, m)
+    // Asked at 11:37 (the rider, 12-15): 10:30 is gone, nothing to add.
+    expect(
+      shouldWidenThinSearch({ ...thin, arriveByMs, nowMs: at(11, 37) })
+    ).toBe(false)
+    // Exactly at 10:30: still nothing ahead of now.
+    expect(
+      shouldWidenThinSearch({ ...thin, arriveByMs, nowMs: at(10, 30) })
+    ).toBe(false)
+    // Asked at 10:00: 10:00-10:30 is still ahead, so it widens.
+    expect(
+      shouldWidenThinSearch({ ...thin, arriveByMs, nowMs: at(10, 0) })
+    ).toBe(true)
+    // Not an arrive-by search: unchanged.
+    expect(
+      shouldWidenThinSearch({ ...thin, arriveByMs: null, nowMs: at(11, 37) })
+    ).toBe(true)
+  })
 })
 
 describe('actions > api-utils > pickWidenTarget', () => {

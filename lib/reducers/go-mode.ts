@@ -22,6 +22,7 @@ import {
   SET_ARRIVED,
   SET_AUTO_MODE,
   SET_AUTO_UNDO,
+  SET_BOARDED_EARLIER_STASH,
   SET_BOARDING_SEARCH_FAILED,
   SET_BOARDING_SEARCHING,
   SET_CHOOSE_BUS_ERROR,
@@ -90,6 +91,7 @@ import {
 } from '../util/go-mode/explore-replan'
 import type { AutoArm } from '../util/go-mode/auto-arm'
 import type { AutoState } from '../util/go-mode/auto-switch'
+import type { BoardedEarlierStash } from '../util/go-mode/false-board-undo'
 import type {
   DepartureOverrideSource,
   LiveLegTime,
@@ -335,6 +337,15 @@ export interface GoModeState {
    * within the trip (its own switch is one). The Undo goes with any swap.
    */
   auto: AutoState
+
+  /**
+   * What the last boarded-earlier swap replaced (77.3), kept so the swap can be
+   * undone when the riding fact behind it is dropped — see
+   * util/go-mode/false-board-undo. Set right after that swap's START_GO_MODE;
+   * any later START_GO_MODE (another swap, a re-plan, the undo itself) and
+   * STOP_GO_MODE clear it. Saved with the trip session.
+   */
+  boardedEarlierStash: BoardedEarlierStash | null
 
   boardingPrompt: {
     /**
@@ -610,6 +621,8 @@ const defaultState: GoModeState = {
   arrivedDelay: null,
 
   auto: AUTO_OFF,
+
+  boardedEarlierStash: null,
 
   boardingPrompt: {
     chooseBus: false,
@@ -1165,6 +1178,11 @@ const goMode = handleActions<GoModeState, any>(
       return { ...state, auto: { ...state.auto, undo } }
     },
 
+    [SET_BOARDED_EARLIER_STASH]: (state, action) => ({
+      ...state,
+      boardedEarlierStash: (action.payload as any) ?? null
+    }),
+
     [SET_BOARDING_SEARCH_FAILED]: (state, action) => ({
       ...state,
       boardingPrompt: {
@@ -1519,6 +1537,10 @@ const goMode = handleActions<GoModeState, any>(
             ? { ...state.auto, undo: null }
             : state.auto,
 
+        // About the plan before the one just replaced (77.3); a swap that keeps
+        // one sets it again after this action.
+        boardedEarlierStash: null,
+
         // The departure pick belonged to the plan that has just been replaced
         // (12.14). A mid-trip auto-update IS a START_GO_MODE, so an override
         // chosen against the pre-swap itinerary used to survive onto one that
@@ -1824,6 +1846,13 @@ const goMode = handleActions<GoModeState, any>(
               vehicleId: state.riding?.vehicleId ?? null
             }
           : state.alightedFrom,
+        // Past the leg a boarded-earlier swap put the rider on, there is no
+        // wrong boarding left to undo (77.3).
+        boardedEarlierStash:
+          state.boardedEarlierStash != null &&
+          legIndex > state.boardedEarlierStash.swappedLegIndex
+            ? null
+            : state.boardedEarlierStash,
         departureOverride: null,
         departureOverrideSource: null,
         departureOverrideTripId: null,

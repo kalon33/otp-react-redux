@@ -8,6 +8,14 @@ import {
   RIDING_ESTABLISH_MIN_SPEED_MPS
 } from '../../../lib/util/go-mode/riding'
 import { matchPositionToRoute } from '../../../lib/util/go-mode/position-matching'
+import {
+  pushRiderFix,
+  trackVehicleCompany
+} from '../../../lib/util/go-mode/vehicle-company'
+import type {
+  RiderFix,
+  VehicleCompany
+} from '../../../lib/util/go-mode/vehicle-company'
 import type { RidingState } from '../../../lib/util/go-mode/types'
 import type { RouteMatchResult } from '../../../lib/util/go-mode/position-matching'
 
@@ -120,8 +128,20 @@ function replay(
   let ticks = 0
   let frames = 0
   let lastFrame: number | null = null
+  // The rider's own track and the time-aligned company record, kept as
+  // handlePositionUpdate keeps them (77.2(b)): a first establishment from a
+  // match reads it. The ring is seeded with the two minutes before the
+  // window, as a running trip would hold them.
+  let ring: RiderFix[] = []
+  for (const g of f.gpsTrack) {
+    if (g.tMs >= fromMs - 120000 && g.tMs < fromMs) {
+      ring = pushRiderFix(ring, { lat: g.lat, lon: g.lon, tMs: g.tMs })
+    }
+  }
+  let company: VehicleCompany | null = null
   const sets: SetEvent[] = []
   for (const fix of fixes) {
+    ring = pushRiderFix(ring, { lat: fix.lat, lon: fix.lon, tMs: fix.tMs })
     routeMatch = matchPositionToRoute(
       [fix.lat, fix.lon],
       legs,
@@ -155,8 +175,22 @@ function replay(
         }
       }
     }
+    company = vehicleMatch
+      ? trackVehicleCompany(
+          company,
+          {
+            confidence: vehicleMatch.match.confidence,
+            frameLat: rec.lat,
+            frameLon: rec.lon,
+            frameSeconds: rec.seconds,
+            vehicleId: rec.vehicleId
+          },
+          ring
+        )
+      : null
     const decision = decideRiding({
       boardStopDwellMs: null,
+      establishCompany: company,
       fixAccuracyM: fix.accuracy,
       matchedLeg: legs[routeMatch.legIndex],
       nowMs: fix.tMs,

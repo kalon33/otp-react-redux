@@ -82,6 +82,14 @@ function runIsSustained(
 // planned board time proves the rider caught an earlier departure.
 export const EARLY_BOARD_MIN_MS = 120000
 
+// ...but only of a riding fact that has stood this long, unless the rider said
+// so (a confirmed match) or the match behind it is a sustained run (77.2(b)).
+// On 2026-12-09 the clock proof fired at 12:35:43 on a fact set at 12:35:42
+// from one 94 s-old frame of a train the rider was never on, and replaced the
+// rest of their trip. A minute is the ~3-frame span RIDING_REBIND_MIN_FRAMES
+// already asks of a rebind.
+export const EARLY_BOARD_MIN_HOLD_MS = 60000
+
 // A GPS fix older than this can't vouch for where the rider is NOW. Native
 // cadence is ~1/s and the browser transit poll is 10s — 15s tolerates one
 // missed poll before the fix stops driving stop counts.
@@ -91,6 +99,25 @@ export const FIX_STALE_MS = 15000
 // counts — below the walk on-route threshold, so a fix this bad couldn't even
 // prove the rider is on a sidewalk.
 export const FIX_ACCURACY_MAX_M = 100
+
+// A fix whose accuracy radius is this wide cannot say which leg the rider is
+// on, whether they left the route, or how far along it they are — it is
+// stored (the blue dot, the replan origin's own guard, onboard confirm) but
+// the trip holds still on it (backlog 80.1). On 2026-12-22 a 1129 m fix
+// marked a rider standing at the stop `deviated` for 2 min 34 s and a 1414 m
+// fix stepped them onto the bus leg 4 min 44 s early, 596 m from the stop.
+// Measured over the 94 replay fixtures (130,507 fixes): 113 above 300 m
+// (0.09 %), 57 above 500 m, 34 above 1 km; the 12-22 ride's next worst was
+// 183 m.
+export const COARSE_FIX_HOLD_M = 300
+
+/** True for a fix too coarse to move the trip (see COARSE_FIX_HOLD_M). */
+export function isCoarseFix(
+  position: GeolocationPosition | null | undefined
+): boolean {
+  const accuracy = position?.coords?.accuracy
+  return typeof accuracy === 'number' && accuracy > COARSE_FIX_HOLD_M
+}
 
 // The badge says "On/Tracking Bus" only while the match's lastSeen is younger
 // than this (same scale as RIDING_OFFROUTE_CLEAR_MS). On 7/29 a confirmed
@@ -566,6 +593,7 @@ export function shouldReplanBoardedEarlier({
   liveBoardEpochMs,
   nowMs,
   plannedTripIds,
+  ridingBoardedAtMs,
   ridingLeg,
   ridingTripId,
   vehicleMatchState,
@@ -581,6 +609,10 @@ export function shouldReplanBoardedEarlier({
    * the caller just maps over activeItinerary.legs. Optional: omitted, the
    * stale-anchor gate below simply does not apply. */
   plannedTripIds?: (string | null | undefined)[] | null
+  /** When the riding fact was established (`riding.boardedAt`). The clock
+   * proof needs it to have stood EARLY_BOARD_MIN_HOLD_MS, unless the match is
+   * confirmed or a sustained run; omitted, only those two arm it. */
+  ridingBoardedAtMs?: number | null
   ridingLeg: Leg
   /** The sticky riding fact's trip — the identity replanFromAboard will
    * actually build its splice from. See the trigger/remedy note below. */
@@ -674,6 +706,10 @@ export function shouldReplanBoardedEarlier({
   // when it does not, which is the same live-first order shouldTransitionTo-
   // NextLeg and getEffectiveBoardTimeMs already use.
   const boardMs = liveBoardEpochMs ?? Number(ridingLeg.startTime)
-  const aboardBeforePlanned = nowMs < boardMs - EARLY_BOARD_MIN_MS
+  const factHeld =
+    sustained ||
+    (ridingBoardedAtMs != null &&
+      nowMs - ridingBoardedAtMs >= EARLY_BOARD_MIN_HOLD_MS)
+  const aboardBeforePlanned = nowMs < boardMs - EARLY_BOARD_MIN_MS && factHeld
   return tripMismatch || aboardBeforePlanned
 }
