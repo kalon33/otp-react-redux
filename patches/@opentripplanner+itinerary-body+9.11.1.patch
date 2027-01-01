@@ -1,0 +1,26 @@
+diff --git a/node_modules/@opentripplanner/itinerary-body/esm/AccessLegBody/mapillary-button.js b/node_modules/@opentripplanner/itinerary-body/esm/AccessLegBody/mapillary-button.js
+index 6a3704a..8c4ddd4 100644
+--- a/node_modules/@opentripplanner/itinerary-body/esm/AccessLegBody/mapillary-button.js
++++ b/node_modules/@opentripplanner/itinerary-body/esm/AccessLegBody/mapillary-button.js
+@@ -61,7 +61,7 @@ var MapillaryButton = function MapillaryButton(_ref) {
+         return _ref2.apply(this, arguments);
+       };
+     }();
+-    if (!imageId && !!(mapillaryKey || streetImageryProvider)) getStreetImageryId();
++    if (!imageId && !!mapillaryKey) getStreetImageryId().catch(function () {});
+   }, [coords]);
+   var handleClick = function handleClick() {
+     if (imageId) {
+diff --git a/node_modules/@opentripplanner/itinerary-body/lib/AccessLegBody/mapillary-button.js b/node_modules/@opentripplanner/itinerary-body/lib/AccessLegBody/mapillary-button.js
+index e306a0d..f345dc4 100644
+--- a/node_modules/@opentripplanner/itinerary-body/lib/AccessLegBody/mapillary-button.js
++++ b/node_modules/@opentripplanner/itinerary-body/lib/AccessLegBody/mapillary-button.js
+@@ -48,7 +48,7 @@ const MapillaryButton = ({
+       const fetchedId = await streetImagery.getImageIdForProvider[streetImageryProvider](coords, mapillaryKey);
+       if (fetchedId) setImageId(fetchedId);
+     };
+-    if (!imageId && !!(mapillaryKey || streetImageryProvider)) getStreetImageryId();
++    if (!imageId && !!mapillaryKey) getStreetImageryId().catch(function () {});
+   }, [coords]);
+   const handleClick = () => {
+     if (imageId) {
