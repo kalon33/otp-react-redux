@@ -34,15 +34,13 @@ import slice from '../../../lib/util/go-mode/replay/fixtures/slices/ride-1209-12
 /** Same stub as missed-bus-truth-1029.ts: these replays run the real tick. */
 jest.mock('@opentripplanner/core-utils', () => {
   const actual = jest.requireActual('@opentripplanner/core-utils')
-  const { parse } = jest.requireActual('graphql')
-  const stub = parse('query Plan { plan { itineraries { duration } } }')
   const core = actual.default || actual
   const patched = {
     ...core,
     queryGen: {
       ...core.queryGen,
-      generateOtp2Query: (params: unknown) =>
-        core.queryGen.generateOtp2Query(params, stub)
+      generateOtp2Query: (params: unknown, homeTimezone: unknown) =>
+        core.queryGen.generateOtp2Query(params, homeTimezone as string)
     }
   }
   return { ...actual, __esModule: true, default: patched }
