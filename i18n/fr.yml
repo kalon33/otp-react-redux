@@ -1033,6 +1033,25 @@ components:
     previous: "Pr\xE9c\xE9dent"
   PlanTripButton:
     planTrip: Planifier le trajet
+  PlanTripButton:
+    planTrip: Planifier le trajet
+  PlannedTrips:
+    delete: Supprimer
+    deleteConfirm: "Appuyez encore pour supprimer"
+    header: "Trajets planifiés"
+    historyEmpty: Aucune planification au cours des {days} derniers jours.
+    historyHeader: "Historique ({days} derniers jours)"
+    nameLabel: Nom du trajet
+    namePlaceholder: "ex. Dentiste jeudi"
+    nothingToSave: Rien à enregistrer pour l'instant.
+    replace: Remplacer
+    replaceAsk: "Remplacer {name} ?"
+    retentionChoice: "{days} jours"
+    retentionLabel: Conserver l'historique
+    save: Enregistrer
+    savedAs: "Enregistré sous {name}."
+    saveOpen: "Enregistrer ce trajet…"
+    use: Reprendre
   PointPopup:
     zoomToLocation: Zoomer sur cet endroit
   PrintLayout:

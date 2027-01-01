@@ -47,6 +47,7 @@ import DateTimeModal, {
   DepartArriveValue,
   setQueryParamMiddleware
 } from './date-time-modal'
+import PlannedTripsPanel from './planned-trips'
 import RoundTripSettings from './round-trip-settings'
 
 // TYPESCRIPT TODO: better types
@@ -214,6 +215,7 @@ function BatchSettings({
             {planTripLabel}
           </TnButton>
         </MobileActions>
+        <PlannedTripsPanel />
       </MobileSettingsColumn>
     )
   }
@@ -261,6 +263,7 @@ function BatchSettings({
           </StyledIconWrapper>
         </PlanTripButton>
       </ModeSelectorContainer>
+      <PlannedTripsPanel />
     </MainSettingsRow>
   )
 }

@@ -1005,6 +1005,25 @@ components:
     previous: Previous
   PlanTripButton:
     planTrip: Plan Trip
+  PlanTripButton:
+    planTrip: Plan Trip
+  PlannedTrips:
+    delete: Delete
+    deleteConfirm: "Tap again to delete"
+    header: Planned trips
+    historyEmpty: No planning in the last {days} days.
+    historyHeader: "History (last {days} days)"
+    nameLabel: Trip name
+    namePlaceholder: "e.g. Dentist Thursday"
+    nothingToSave: Nothing planned to save yet.
+    replace: Replace
+    replaceAsk: Replace {name}?
+    retentionChoice: "{days} days"
+    retentionLabel: Keep history
+    save: Save
+    savedAs: Saved as {name}.
+    saveOpen: Save this trip…
+    use: Use
   PointPopup:
     zoomToLocation: Zoom to location
   PrintLayout:
