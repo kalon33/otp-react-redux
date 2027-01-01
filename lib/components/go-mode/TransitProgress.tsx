@@ -1,7 +1,6 @@
 import { connect } from 'react-redux'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { humanizeDistanceStringImperial } from '@opentripplanner/humanize-distance'
-import { useIntl } from 'react-intl'
 import React, { useRef } from 'react'
 import type { Leg } from '@opentripplanner/types'
 
@@ -774,6 +773,7 @@ const mapStateToProps = (state: any, ownProps: { leg: Leg }) => {
   const route = transitIndex?.routes?.[getLegRouteId(ownProps.leg) ?? '']
   const vehicles: VehiclePosition[] | undefined = route?.vehicles
   return {
+    emptyPolls: state.otp?.goMode?.vehicleMatch?.emptyPolls || 0,
     liveLegTimes: state.otp?.goMode?.liveLegTimes || {},
     planStopOffer: state.otp?.goMode?.planStopOffer ?? null,
     riding: state.otp?.goMode?.riding || null,
