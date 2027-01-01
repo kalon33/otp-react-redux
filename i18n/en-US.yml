@@ -1005,8 +1005,6 @@ components:
     previous: Previous
   PlanTripButton:
     planTrip: Plan Trip
-  PlanTripButton:
-    planTrip: Plan Trip
   PlannedTrips:
     delete: Delete
     deleteConfirm: "Tap again to delete"

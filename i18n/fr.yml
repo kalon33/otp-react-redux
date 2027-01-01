@@ -1033,8 +1033,6 @@ components:
     previous: "Pr\xE9c\xE9dent"
   PlanTripButton:
     planTrip: Planifier le trajet
-  PlanTripButton:
-    planTrip: Planifier le trajet
   PlannedTrips:
     delete: Supprimer
     deleteConfirm: "Appuyez encore pour supprimer"
