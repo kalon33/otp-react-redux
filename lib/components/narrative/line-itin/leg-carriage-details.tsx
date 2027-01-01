@@ -45,6 +45,25 @@ function PositionText({ carriage, messages }: PositionTextProps): JSX.Element {
 
 const TRANSIT_MODES = new Set(['BUS', 'FERRY', 'RAIL', 'SUBWAY', 'TRAM'])
 
+/**
+ * Whether the referentials this module consults describe the leg's own
+ * network: the positionnement-dans-la-rame dataset is IDFM's, and a line
+ * LABEL can exist in several networks of a merged graph (rider report
+ * 2027-01-01: a Cap Cotentin bus 2 leg showed "Rame de 5 voitures" —
+ * métro 2's length, resolved from the bare label "2"). The GTFS ids of
+ * IDFM stops carry the IDFM scope, whatever the feed id of the build.
+ */
+function isIdfmLeg(leg: Leg): boolean {
+  const ids = [
+    leg.from?.stop?.gtfsId ?? leg.from?.stopId,
+    leg.to?.stop?.gtfsId ?? leg.to?.stopId
+  ].filter((id): id is string => typeof id === 'string' && id.length > 0)
+  // No id evidence at all (a bare test leg, or an exotic feed): keep the
+  // legacy label-based lookup rather than dropping the advice.
+  if (ids.length === 0) return true
+  return ids.some((id) => /(^|:)IDFM:/.test(id))
+}
+
 interface Props {
   leg: Leg
 }
@@ -73,6 +92,11 @@ function useLegCarriageAdvice(
     // to_name the exit or connection they take there. The lookup names the
     // alight stop; the boarding wording describes the same single fact
     // (which carriage to be in to come out right).
+    // A leg of another network (a merged graph runs several) never
+    // consults IDFM's referential at all: its line label can collide with
+    // an IDFM line's ("2" is a Cap Cotentin bus AND métro 2) and the
+    // referential would answer the wrong network's train.
+    if (!isIdfmLeg(leg)) return () => undefined
     const transitLegs = (legs || []).filter(
       (legEntry) => legEntry && TRANSIT_MODES.has(legEntry.mode)
     )

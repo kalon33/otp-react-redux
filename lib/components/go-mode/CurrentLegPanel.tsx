@@ -26,6 +26,8 @@ interface Props {
    */
   finalDestinationPoint?: { lat: number; lon: number } | null
   leg: Leg
+  /** config.mapillary — handed to the walking card's street-imagery link. */
+  mapillaryConfig?: any
   nextLeg?: Leg
   /** "On a different bus?" (51.1) — see WalkingNavigation / TransitProgress. */
   onChooseBus?: () => void
@@ -75,6 +77,7 @@ const CurrentLegPanel = ({
   departureOverrideTripId,
   finalDestinationPoint,
   leg,
+  mapillaryConfig,
   nextLeg,
   onChooseBus,
   onDepartureMismatch,
@@ -108,6 +111,7 @@ const CurrentLegPanel = ({
           departureOverride={departureOverride}
           departureOverrideTripId={departureOverrideTripId}
           leg={leg}
+          mapillaryConfig={mapillaryConfig}
           nextLeg={nextLeg}
           onChooseBus={onChooseBus}
           onDepartureMismatch={onDepartureMismatch}
@@ -126,6 +130,7 @@ const CurrentLegPanel = ({
           departureOverride={departureOverride}
           departureOverrideTripId={departureOverrideTripId}
           leg={leg}
+          mapillaryConfig={mapillaryConfig}
           nextLeg={nextLeg}
           onChooseBus={onChooseBus}
           onDepartureMismatch={onDepartureMismatch}

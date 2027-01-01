@@ -23,6 +23,15 @@ export const MAX_HISTORY_ENTRIES = 100
 export const MAX_NAME_CHARS = 40
 export const MAX_ID_CHARS = 64
 
+/**
+ * Byte budget of the history list: localStorage is a scarce, shared pool
+ * (a common quota is 5 MB for the whole origin) and each full planning
+ * snapshot runs into kilobytes — the rider report of 2027-01-01 measured
+ * the panel's storage taking "pas mal de place". Once the entries exceed
+ * this budget the oldest ones drop until the list fits.
+ */
+export const MAX_HISTORY_BYTES = 250_000
+
 /** How long the history keeps a planning, in days. */
 export const DEFAULT_RETENTION_DAYS = 7
 export const RETENTION_CHOICES_DAYS = [3, 7, 14, 30]
@@ -240,17 +249,31 @@ export function setHistoryRetentionDays(days: number): void {
   }
 }
 
-/** History entries younger than `days` (most recent first), capped. */
+/** History entries younger than `days` (most recent first), capped in count
+ * and in stored bytes: the oldest entries drop until the list fits the
+ * byte budget (each full snapshot runs into kilobytes — see
+ * MAX_HISTORY_BYTES). */
 export function pruneHistoryEntries(
   entries: PlannedTripHistoryEntry[],
   retentionDays: number,
   now = Date.now()
 ): PlannedTripHistoryEntry[] {
   const cutoff = now - retentionDays * 24 * 60 * 60 * 1000
-  return entries
+  const kept = entries
     .filter((entry) => entry.timestamp > cutoff)
     .sort((a, b) => b.timestamp - a.timestamp)
     .slice(0, MAX_HISTORY_ENTRIES)
+  try {
+    let size = JSON.stringify(kept).length
+    while (size > MAX_HISTORY_BYTES && kept.length > 1) {
+      // The last entry is the oldest after the descending sort.
+      const [dropped] = kept.splice(kept.length - 1, 1)
+      size -= JSON.stringify(dropped).length
+    }
+  } catch {
+    // Unserializable entry: the count cap alone governs.
+  }
+  return kept
 }
 
 function parseHistoryEntry(raw: any): PlannedTripHistoryEntry | null {
@@ -290,11 +313,17 @@ export function parseHistory(raw: unknown): PlannedTripHistoryEntry[] {
   }
 }
 
-/** The history on this phone, pruned by the configured retention. Never throws. */
+/** The history on this phone, pruned by the configured retention. Never
+ * throws. Entries recorded before the slimming are migrated in place on
+ * the first read, so the storage shrinks without the rider doing
+ * anything. */
 export function loadPlannedTripHistory(): PlannedTripHistoryEntry[] {
   try {
     const pruned = pruneHistoryEntries(
-      parseHistory(getItem(PLANNED_TRIP_HISTORY_KEY, [])),
+      parseHistory(getItem(PLANNED_TRIP_HISTORY_KEY, [])).map((entry) => ({
+        ...entry,
+        query: slimHistoryQuery(entry.query)
+      })),
       getHistoryRetentionDays()
     )
     persistPlannedTripHistory(pruned)
@@ -316,33 +345,51 @@ export function persistPlannedTripHistory(
 }
 
 /**
+ * The stored form of a history entry's query. `modes` never rides along:
+ * the resume path derives it from `modeButtons`/`modeSettings` (see
+ * planned-trips.tsx onResume), and it is the fattest object of the
+ * snapshot — a day of re-plannings without it saves hundreds of
+ * kilobytes of localStorage (rider report 2027-01-01: the panel's
+ * storage "prend pas mal de place").
+ */
+export function slimHistoryQuery(query: unknown): PlannedTripQuery {
+  const { modes: _modes, ...rest } = (query ?? {}) as {
+    [key: string]: unknown
+    modes?: unknown
+  }
+  return rest as PlannedTripQuery
+}
+
+/**
  * Record one planning — a fresh search or a reprise of a saved trip — as a
  * history entry, then prune by the configured retention. A reprise of the
- * same trip a minute later is the rider consulting their plan, not a second
- * trip: an entry with the same query inside the last 60 s is folded into the
- * previous one (its timestamp moves up).
+ * same trip is the rider consulting their plan, not a second trip: an
+ * entry with the same query inside the last 24 h is folded into the
+ * previous one (its timestamp moves up) instead of piling a second
+ * full snapshot onto the storage.
  */
 export function recordPlannedTripInHistory(
   query: unknown
 ): PlannedTripHistoryEntry[] {
   if (!isPlannableQuery(query)) return loadPlannedTripHistory()
   const now = Date.now()
-  const entries = parseHistory(getItem(PLANNED_TRIP_HISTORY_KEY, []))
-  const last = entries[entries.length - 1]
+  const slim = slimHistoryQuery(query)
+  const entries = parseHistory(getItem(PLANNED_TRIP_HISTORY_KEY, [])).map(
+    (entry) => ({ ...entry, query: slimHistoryQuery(entry.query) })
+  )
   const entry: PlannedTripHistoryEntry = {
     id: newPlannedTripId(),
-    query: query as PlannedTripQuery,
+    query: slim,
     timestamp: now
   }
   let next: PlannedTripHistoryEntry[]
-  if (
-    last &&
-    now - last.timestamp < 60_000 &&
-    JSON.stringify(last.query) === JSON.stringify(query)
-  ) {
-    next = entries.map((e, i) =>
-      i === entries.length - 1 ? { ...e, timestamp: now } : e
-    )
+  const sameDay = entries.findIndex(
+    (e) =>
+      now - e.timestamp < 24 * 60 * 60 * 1000 &&
+      JSON.stringify(e.query) === JSON.stringify(slim)
+  )
+  if (sameDay >= 0) {
+    next = entries.map((e, i) => (i === sameDay ? { ...e, timestamp: now } : e))
   } else {
     next = [...entries, entry]
   }

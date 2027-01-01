@@ -469,6 +469,7 @@ components:
     checkinAutoLabel: Automatic check-in for this trip
     checkinBusy: Checking In…
     checkinManual: "{service}: check in now"
+    checkinMore: '… check in manually'
     checkinOk: Checked In ✓
     checkinTitle: Journey check-in
     arrivedTitle: 🎉 You've arrived!
@@ -714,6 +715,7 @@ components:
     stopDeparturesTitle: Departures
     stopsAnswered: '{answered} of {total} stops answered'
     stopsRemainingCompact: '{count, plural, one {1 stop} other {# stops}} remaining'
+    streetImageryLink: See the stop in street imagery
     theBus: the bus
     thenTurn: then {turn}
     toStop: '{emoji} To {stop}'

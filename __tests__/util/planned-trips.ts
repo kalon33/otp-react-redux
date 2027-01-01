@@ -1,7 +1,6 @@
 import {
-  DEFAULT_RETENTION_DAYS,
-  PlannedTrip,
   cleanTripName,
+  DEFAULT_RETENTION_DAYS,
   deletePlannedTrip,
   getHistoryRetentionDays,
   isPlannableQuery,
@@ -10,6 +9,7 @@ import {
   loadPlannedTrips,
   parseHistory,
   parsePlannedTrips,
+  PlannedTrip,
   pruneHistoryEntries,
   recordPlannedTripInHistory,
   savePlannedTrip,
@@ -18,11 +18,11 @@ import {
 } from '../../lib/util/planned-trips'
 
 const QUERY = {
-  from: { lat: 1, lon: 2, name: 'Home' },
-  to: { lat: 3, lon: 4, name: 'Work' },
   date: '2026-12-15',
+  from: { lat: 1, lon: 2, name: 'Home' },
+  modeButtons: 'BUS,TRAM',
   time: '08:30',
-  modeButtons: 'BUS,TRAM'
+  to: { lat: 3, lon: 4, name: 'Work' }
 }
 
 describe('lib > util > planned-trips (cycle 30)', () => {
@@ -163,6 +163,66 @@ describe('lib > util > planned-trips (cycle 30)', () => {
     it('ignores a query without endpoints', () => {
       recordPlannedTripInHistory({ from: null })
       expect(loadPlannedTripHistory()).toEqual([])
+    })
+
+    it('drops the fat derived modes from the stored entry (storage size)', () => {
+      recordPlannedTripInHistory({
+        ...QUERY,
+        modes: { fat: 'x'.repeat(50_000) }
+      })
+      const stored = window.localStorage.getItem('otp.plannedTripHistory')
+      expect(stored.length).toBeLessThan(5_000)
+      expect(loadPlannedTripHistory()[0].query.modes).toBeUndefined()
+    })
+
+    it('folds the same re-planned query within a day into one entry', () => {
+      recordPlannedTripInHistory(QUERY)
+      // Later than the old 60 s window: still the rider consulting the
+      // same plan, not a second trip — the entry must not duplicate.
+      const later = Date.now() + 2 * 60 * 60 * 1000
+      jest.spyOn(Date, 'now').mockImplementation(() => later)
+      try {
+        recordPlannedTripInHistory(QUERY)
+        expect(loadPlannedTripHistory()).toHaveLength(1)
+      } finally {
+        jest.restoreAllMocks()
+      }
+    })
+
+    it('migrates fat entries recorded before the slimming on first read', () => {
+      window.localStorage.setItem(
+        'otp.plannedTripHistory',
+        JSON.stringify([
+          {
+            id: 'old',
+            query: { ...QUERY, modes: { fat: 'y'.repeat(50_000) } },
+            timestamp: Date.now()
+          }
+        ])
+      )
+      const history = loadPlannedTripHistory()
+      expect(history).toHaveLength(1)
+      expect(history[0].query.modes).toBeUndefined()
+      expect(
+        window.localStorage.getItem('otp.plannedTripHistory').length
+      ).toBeLessThan(5_000)
+    })
+  })
+
+  describe('pruneHistoryEntries: byte budget', () => {
+    it('drops the oldest entries until the list fits MAX_HISTORY_BYTES', () => {
+      const now = Date.now()
+      const fat = { ...QUERY, padding: 'z'.repeat(4_000) }
+      const entries = Array.from({ length: 80 }, (_, i) => ({
+        id: `e${i}`,
+        query: { ...fat, time: `08:${String(i).padStart(2, '0')}` },
+        timestamp: now - i * 1_000
+      }))
+      const pruned = pruneHistoryEntries(entries, 7, now)
+      expect(pruned.length).toBeLessThan(entries.length)
+      expect(JSON.stringify(pruned).length).toBeLessThanOrEqual(250_000)
+      // Newest first: the survivors are the most recent.
+      expect(pruned[0].id).toBe('e0')
     })
   })
 

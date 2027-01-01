@@ -1,5 +1,6 @@
 import {
   checkinLeg,
+  configureTravelynxRelay,
   deleteTrawellingStatus,
   normalizeStationName,
   resolveMotisStopId,
@@ -351,6 +352,59 @@ describe('util > checkin > travelynx', () => {
     expect(result.ok).toBe(true)
     expect(result.sent).toBe(true)
     expect(calls[1].init?.mode as string).toBe('no-cors')
+  })
+
+  // travelynx's API sends no CORS headers, so without a relay the browser's
+  // opaque request cannot tell a REFUSED check-in from a successful one
+  // (rider report 2027-01-01: the card said the check-in was sent,
+  // travelynx held nothing). A configured relay makes the answer readable.
+  describe('relay', () => {
+    afterEach(() => configureTravelynxRelay(null))
+
+    it('routes the check-in through the relay, surfacing travelynx refusal', async () => {
+      configureTravelynxRelay('https://ltw.example')
+      const calls: { init?: RequestInit; url: string }[] = []
+      global.fetch = jest.fn((url: string, init?: RequestInit) => {
+        calls.push({ init, url })
+        return Promise.resolve(
+          json({ error: 'Unknown train', success: false }, false)
+        )
+      })
+      const result = await travelynxCheckin(TRAVELYNX as any, leg as any)
+      expect(result.ok).toBe(false)
+      expect(result.error).toBe('Unknown train')
+      // Only the relay was called: the direct travelynx requests never ran.
+      expect(calls).toHaveLength(1)
+      expect(calls[0].url).toBe('https://ltw.example/api/travelynx')
+    })
+
+    it('returns ok through the relay on success', async () => {
+      configureTravelynxRelay('https://ltw.example')
+      global.fetch = jest.fn(() => Promise.resolve(json({ success: true })))
+      const result = await travelynxCheckin(TRAVELYNX as any, leg as any)
+      expect(result.ok).toBe(true)
+      expect(result.sent).toBeUndefined()
+    })
+
+    it('falls back to the direct requests when the relay is unreachable', async () => {
+      configureTravelynxRelay('https://ltw.example')
+      const calls: { init?: RequestInit; url: string }[] = []
+      global.fetch = jest.fn((url: string, init?: RequestInit) => {
+        calls.push({ init, url })
+        // The relay is down, and the direct JSON request is CORS-blocked
+        // like in a browser without the relay: only the no-cors send
+        // below goes through.
+        if (calls.length <= 2) {
+          return Promise.reject(new TypeError('Failed to fetch'))
+        }
+        return Promise.resolve({ ok: true, status: 0, type: 'opaque' } as any)
+      })
+      const result = await travelynxCheckin(TRAVELYNX as any, leg as any)
+      expect(result.ok).toBe(true)
+      expect(result.sent).toBe(true)
+      expect(calls[1].url).toBe('https://travelynx.de/api/v1/travel')
+      expect(calls[2].init?.mode as string).toBe('no-cors')
+    })
   })
 })
 

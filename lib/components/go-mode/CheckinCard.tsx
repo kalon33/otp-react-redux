@@ -62,6 +62,12 @@ const CheckinCard = ({
   // The rider's per-itinerary arming of the automatic check-in: on this card,
   // off at the start of every trip, reset when the trip changes.
   const [autoOn, setAutoOn] = useState(false)
+  // The manual buttons live behind a "▾" disclosure so the card stays one
+  // compact row during the ride (rider report 2027-01-01: the section took
+  // too much of the Go Mode view). The marker drops its label once a
+  // check-in (manual or automatic) has landed a result: the rider taps
+  // the bare arrow to read it.
+  const [manualOpen, setManualOpen] = useState(false)
   const [manualBusy, setManualBusy] = useState<string | null>(null)
   const [manualResults, setManualResults] = useState<
     Record<string, ManualResult>
@@ -194,6 +200,8 @@ const CheckinCard = ({
 
   if (services.length === 0) return null
 
+  const anyManualResult = services.some((service) => manualResults[service])
+
   return (
     <CheckinCardBanner>
       <strong>
@@ -208,41 +216,56 @@ const CheckinCard = ({
         />{' '}
         <FormattedMessage id="components.GoMode.checkinAutoLabel" />
       </label>{' '}
-      {services.map((service) => {
-        const result = manualResults[service]
-        return (
-          <span key={service}>
-            <button
-              disabled={!manualLeg || manualBusy === service}
-              onClick={() => onManual(service)}
-              type="button"
-            >
-              {manualBusy === service ? (
-                <FormattedMessage id="components.GoMode.checkinBusy" />
-              ) : result ? (
-                result.text
-              ) : (
-                intl.formatMessage(
-                  {
-                    defaultMessage: '{service}: check in now',
-                    id: 'components.GoMode.checkinManual'
-                  },
-                  { service }
-                )
-              )}
-            </button>{' '}
-            {result?.ok && (service !== 'trawelling' || result.statusId) && (
+      <button
+        aria-expanded={manualOpen}
+        data-testid="checkin-manual-toggle"
+        onClick={() => setManualOpen(!manualOpen)}
+        type="button"
+      >
+        {manualOpen
+          ? '▴'
+          : `▾ ${
+              anyManualResult
+                ? ''
+                : intl.formatMessage({ id: 'components.GoMode.checkinMore' })
+            }`}
+      </button>
+      {manualOpen &&
+        services.map((service) => {
+          const result = manualResults[service]
+          return (
+            <span key={service}>
               <button
-                disabled={manualBusy !== null}
-                onClick={() => onUndo(service)}
+                disabled={!manualLeg || manualBusy === service}
+                onClick={() => onManual(service)}
                 type="button"
               >
-                <FormattedMessage id="components.CheckinButton.undo" />
-              </button>
-            )}
-          </span>
-        )
-      })}
+                {manualBusy === service ? (
+                  <FormattedMessage id="components.GoMode.checkinBusy" />
+                ) : result ? (
+                  result.text
+                ) : (
+                  intl.formatMessage(
+                    {
+                      defaultMessage: '{service}: check in now',
+                      id: 'components.GoMode.checkinManual'
+                    },
+                    { service }
+                  )
+                )}
+              </button>{' '}
+              {result?.ok && (service !== 'trawelling' || result.statusId) && (
+                <button
+                  disabled={manualBusy !== null}
+                  onClick={() => onUndo(service)}
+                  type="button"
+                >
+                  <FormattedMessage id="components.CheckinButton.undo" />
+                </button>
+              )}
+            </span>
+          )
+        })}
     </CheckinCardBanner>
   )
 }

@@ -76,6 +76,8 @@ interface Props {
   goMode: GoModeState
   /** The app-wide leg-frequency cache (58.1). */
   legFrequency: Record<string, LegFrequencyEntry>
+  /** config.mapillary — handed down to the walking card's imagery link. */
+  mapillaryConfig?: any
   onDepartureMismatch: (info: {
     cardDepartureMs: number | null
     heldTripId: string | null
@@ -111,6 +113,7 @@ const GoModeScreen = ({
   finishArrivedTrip,
   goMode,
   legFrequency,
+  mapillaryConfig,
   onDepartureMismatch,
   openChooseBusSheet,
   pauseGpsSimulation,
@@ -443,6 +446,7 @@ const GoModeScreen = ({
           departureOverrideTripId={departureOverrideTripId}
           finalDestinationPoint={finalDestinationPoint}
           leg={currentLeg}
+          mapillaryConfig={mapillaryConfig}
           nextLeg={
             goMode.progress.currentLegIndex <
             goMode.activeItinerary.legs.length - 1
@@ -726,6 +730,7 @@ const mapStateToProps = (state: any) => {
     departureOverrideTripId: goMode?.departureOverrideTripId ?? null,
     goMode,
     legFrequency: state.otp.legFrequency,
+    mapillaryConfig: state.otp.config?.mapillary ?? null,
     units: state.otp.config?.units || 'imperial'
   }
 }

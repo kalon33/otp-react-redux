@@ -49,6 +49,7 @@ import {
   WalkingContainer
 } from './styled'
 import RealtimeTime from './RealtimeTime'
+import StreetImageryButton from './StreetImageryButton'
 import TurnArrow, { ARRIVE_DIRECTION } from './TurnArrow'
 
 /** Ties the toggle to the list it opens for assistive tech. */
@@ -74,6 +75,8 @@ interface Props {
    */
   departureOverrideTripId?: string | null
   leg: Leg
+  /** config.mapillary — handed to the street-imagery link, absent = hidden. */
+  mapillaryConfig?: any
   nextLeg?: Leg
   /**
    * "On a different bus?" (51.1): opens the bus picker for a bus the plan
@@ -123,6 +126,7 @@ const WalkingNavigation = ({
   departureOverride,
   departureOverrideTripId,
   leg,
+  mapillaryConfig,
   nextLeg,
   onChooseBus,
   onDepartureMismatch,
@@ -783,6 +787,17 @@ const WalkingNavigation = ({
                     id: 'components.GoMode.chooseBusLink'
                   })}
                 </ChooseBusLink>
+              </div>
+            )}
+            {/* The stop this card walks to, in street imagery — the rider
+                recognizes the place before arriving (see the itinerary
+                detail's Mapillary button; same config). */}
+            {leg.to?.lat != null && leg.to?.lon != null && (
+              <div>
+                <StreetImageryButton
+                  coords={{ lat: leg.to.lat, lon: leg.to.lon }}
+                  mapillaryConfig={mapillaryConfig}
+                />
               </div>
             )}
           </NavExtras>

@@ -481,11 +481,55 @@ export async function resolveMotisStopId(
   return stop?.stopId ?? null
 }
 
+/**
+ * The live_transit_world base whose /api/travelynx relays check-in
+ * payloads, when one is configured (configureTravelynxRelay): travelynx's
+ * API sends no CORS headers, so the browser's only direct option is an
+ * opaque no-cors request it cannot verify — the check-in can be refused
+ * server-side and still read as "sent" (rider report 2027-01-01: the Go
+ * Mode card said the check-in was done, travelynx held nothing). Through
+ * the relay the answer — errors included — comes back readable.
+ */
+let travelynxRelayBase: string | null = null
+
+/**
+ * Sets the live_transit_world base (e.g. https://map.spiralo.net) whose
+ * /api/travelynx serves as the readable transport for travelynx calls.
+ * Unset (the default): the direct requests below, with their blind spots.
+ */
+export function configureTravelynxRelay(apiBaseUrl?: string | null) {
+  travelynxRelayBase = apiBaseUrl ? apiBaseUrl.replace(/\/+$/, '') : null
+}
+
 /** POST travelynx one checkin body, with the browser-CORS workaround. */
 async function sendTravelynx(
   base: string,
   body: string
 ): Promise<CheckinResult> {
+  // The relay first: a readable answer, whatever travelynx decided. Only
+  // when no relay is configured (or it cannot be reached) do the direct
+  // requests below run, with their opaque blind spots.
+  if (travelynxRelayBase) {
+    try {
+      const response = await fetch(`${travelynxRelayBase}/api/travelynx`, {
+        body,
+        headers: { 'Content-Type': 'application/json' },
+        method: 'POST'
+      })
+      const json = await response.json().catch(() => null)
+      if (json && typeof json === 'object') {
+        if (json.success) return { ok: true }
+        return {
+          error:
+            (json.error && String(json.error)) ||
+            `travelynx API error (HTTP ${response.status})`,
+          ok: false
+        }
+      }
+    } catch {
+      // The relay is down: the direct paths below get their chance.
+    }
+  }
   try {
     const response = await readJson(`${base}/api/v1/travel`, {
       body,
