@@ -2,6 +2,7 @@ import '../../test-utils/mock-window-url'
 import {
   clearGoModeSession,
   loadGoModeSession,
+  resumedRiderPickedTripId,
   saveGoModeSession
 } from '../../../lib/util/go-mode/session-persistence'
 import { restoreNotificationLatches } from '../../../lib/util/go-mode/notification-service'
@@ -73,7 +74,7 @@ let live: any
  * through the goMode slice (or, for the two extra inputs, the call arguments).
  */
 type Variant = {
-  args?: [string | null, number | null]
+  args?: [string | null, number | null, (string | null)?]
   goMode?: (g: any) => any
   // For fields not carried by the slice at all.
   other?: (g: any) => void
@@ -138,6 +139,8 @@ const VARIANTS: Record<string, Variant> = {
   returnCountdown: {
     goMode: (g) => ({ ...g, returnCountdown: { leaveByMs: 5, stage: 'near' } })
   },
+  // The rider's departure pick (82.1): trip-session state, passed in.
+  riderPickedTripId: { args: ['sid', 1, '1:920059'] },
   riding: {
     goMode: (g) => ({ ...g, riding: { routeId: 'r2', tripId: 't2' } })
   },
@@ -232,17 +235,18 @@ describe('util > go-mode > session persistence writes only when a durable field 
       expect(writes()).toBe(1)
       const variant = VARIANTS[field]
       let next = live
-      let args: [string | null, number | null] = ['sid', 1]
+      let args: [string | null, number | null, (string | null)?] = ['sid', 1]
       if (variant.goMode) next = variant.goMode(live)
       if (variant.args) args = variant.args
       if (variant.other) variant.other(live)
-      saveGoModeSession(next, args[0], args[1])
+      saveGoModeSession(next, ...args)
       expect(writes()).toBe(2)
       // ...and the change is what was stored.
       const stored = JSON.parse(window.localStorage.getItem(KEY) as string)
       const expectedStored: Record<string, unknown> = {
         debugSessionId: 'other-session',
-        lastTransitionedLegIndex: 2
+        lastTransitionedLegIndex: 2,
+        riderPickedTripId: '1:920059'
       }
       expect(stored[field]).toBe(
         field in expectedStored ? expectedStored[field] : stored[field]
@@ -251,7 +255,7 @@ describe('util > go-mode > session persistence writes only when a durable field 
         field === 'notificationLatches' ? [1] : []
       )
       // The change is itself now the baseline: saving it again is a no-op.
-      saveGoModeSession(next, args[0], args[1])
+      saveGoModeSession(next, ...args)
       expect(writes()).toBe(2)
     }
   )
@@ -284,6 +288,24 @@ describe('util > go-mode > session persistence writes only when a durable field 
     expect(writes()).toBe(3)
     saveGoModeSession(fresh, 'sid', 1)
     expect(writes()).toBe(3)
+  })
+
+  it('a pick that is over is not brought back by the loaded session (82.1)', () => {
+    const fresh = {
+      ...live,
+      arrivedAt: null,
+      multiStop: null,
+      roundTrip: null
+    }
+    saveGoModeSession(fresh, 'sid', 1, '1:920059')
+    expect(loadGoModeSession()?.riderPickedTripId).toBe('1:920059')
+    expect(resumedRiderPickedTripId()).toBe('1:920059')
+    // A caller with nothing to say keeps it; null says the pick is over.
+    saveGoModeSession(fresh, 'sid', 1)
+    expect(loadGoModeSession()?.riderPickedTripId).toBe('1:920059')
+    saveGoModeSession(fresh, 'sid', 1, null)
+    expect(loadGoModeSession()?.riderPickedTripId).toBeUndefined()
+    expect(resumedRiderPickedTripId()).toBeNull()
   })
 
   it('retries after a failed write instead of treating it as saved', () => {

@@ -1,8 +1,10 @@
 import {
+  advanceToLeg,
   endGoMode,
   handlePositionUpdate,
   startGoModeTracking
 } from '../../../lib/actions/go-mode'
+import { COARSE_FIX_HOLD_M } from '../../../lib/util/go-mode/transit-trust'
 import {
   LIVE_BOARD_FIX_GAP_MS,
   LIVE_BOARD_TIMER_MS,
@@ -336,9 +338,17 @@ describe('38.2 — the recorded wait, replayed through the real tick', () => {
     replay(after, thinned, T_END)
     const afterPolls = stopPollTimes()
 
-    // 10 fixes over 10 minutes: one poll per fix before; the timer triples it.
+    // 10 fixes over 10 minutes: one poll per fix the tick acts on before;
+    // the timer triples it. 17:07:16 (334 m) and 17:08:37 (342 m) are coarse
+    // fixes the tick holds (80.1, COARSE_FIX_HOLD_M), so they poll nothing
+    // themselves — the timer's half below is what covers them.
     expect(thinned.length).toBe(10)
-    expect(beforePolls.length).toBe(thinned.length)
+    const actedOn = thinned.filter(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (p: any) => !(p.accuracy > COARSE_FIX_HOLD_M)
+    )
+    expect(actedOn.length).toBe(8)
+    expect(beforePolls.length).toBe(actedOn.length)
     expect(Math.min(...gapsSec(beforePolls))).toBeGreaterThanOrEqual(59)
     expect(afterPolls.length).toBeGreaterThanOrEqual(26)
     expect(Math.max(...gapsSec(afterPolls))).toBeLessThanOrEqual(26)
@@ -444,6 +454,11 @@ describe('38.2 — the timer does not outlive the trip', () => {
     const armed = intervals.live()
     expect(armed.length).toBe(1)
     const dest = f.itinerary.legs[f.itinerary.legs.length - 1].to
+    // The ride to the door: the trip on its last leg, as after riding the
+    // bus. Since 77.2 one fix at the door no longer steps the trip over the
+    // bus leg nobody rode. advanceToLeg leaves the live board timer alone.
+    store.run(advanceToLeg(f.itinerary.legs.length - 1))
+    expect(intervals.live()).toContain(armed[0])
     store.run(
       handlePositionUpdate(
         toPosition({

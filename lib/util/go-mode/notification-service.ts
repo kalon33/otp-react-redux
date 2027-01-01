@@ -203,6 +203,11 @@ export interface AlightContext {
   distanceMetres: number | null
   /** Seconds until the vehicle reaches the alight stop (live figure preferred). */
   etaSeconds: number | null
+  /**
+   * Whether a riding fact stands this tick. Absent = not known (the guard
+   * below then does not apply).
+   */
+  riding?: boolean
 }
 
 /**
@@ -219,6 +224,16 @@ export function checkAlightAlerts(
   sentNotifications: string[]
 ): NotificationEvent | null {
   if (!isTransitMode(currentLeg.mode)) return null
+
+  // Off the route with no riding fact is not on the bus (77.3, 64.2's gap).
+  // On 2026-12-09 12:40:06 "Your stop · Terminal 2 Station · 2 min" went to a
+  // rider standing at Mall of America: the riding fact had been dropped at
+  // 12:37:22 and every tick since read `deviated`, but the ETA here is the
+  // plan's alight time, which counts down whether anyone is aboard or not.
+  // `checkDelayAlert` reads `deviated` for the same reason. A rider aboard a
+  // detouring bus keeps theirs — riding is held there (47.1), and they are
+  // not `deviated` either.
+  if (alight.riding === false && progress.status === 'deviated') return null
 
   const { distanceMetres, etaSeconds } = alight
   // The proximity trigger is gated on being past the middle of the leg: a route
@@ -1019,6 +1034,43 @@ const MISSED_BUS_MAX_RIDER_SPEED_MPS = 4
 /** @see RIDER_AT_BOARD_STOP_M — one radius, shared with the board-time rules. */
 const MISSED_BUS_AT_STOP_RADIUS_M = RIDER_AT_BOARD_STOP_M
 
+/**
+ * How long a dropped riding fact must have been carried ON the route before it
+ * counts as the rider having ridden that run (77.3). Measured from its
+ * `boardedAt` to the first off-route tick (`offRouteSince`), so the 90 s the
+ * off-route clock then takes to drop it is not counted as riding.
+ *
+ * 2026-12-09: the false Blue Line fact (SET_RIDING 12:35:40.999, one feed
+ * frame) went off route at 12:35:50.999 — 10 s carried — and was dropped at
+ * 12:37:22; it then read as "rode this run" and kept the swapped plan's leg
+ * from ever being judged. The real boardings it must not disturb: the
+ * 2026-10-19 Gold Line (gold-1631-1019, replayed: boarded 16:33:09, off route
+ * 16:37:53, 4 min 44 s) — the 75.3 case this test exists for.
+ */
+export const RODE_THIS_RUN_MIN_HELD_MS = 60000
+
+/**
+ * Was a dropped riding fact carried on the route long enough to be a ride?
+ * Unknown when either time is missing — a fact recorded before both were kept,
+ * or one dropped by a path other than the off-route clock — and an unknown
+ * reads as held, as it did before 77.3.
+ */
+export function droppedRidingFactWasHeld(
+  cleared: Partial<Pick<RidingState, 'boardedAt' | 'offRouteSince'>> | null
+): boolean {
+  const boardedAt = cleared?.boardedAt
+  const offRouteSince = cleared?.offRouteSince
+  if (
+    boardedAt == null ||
+    offRouteSince == null ||
+    !Number.isFinite(boardedAt) ||
+    !Number.isFinite(offRouteSince)
+  ) {
+    return true
+  }
+  return offRouteSince - boardedAt >= RODE_THIS_RUN_MIN_HELD_MS
+}
+
 /** Everything classifyMissedBus needs to judge the upcoming boarding. */
 export interface MissedBusInput {
   /** The live record of the vehicle serving the board leg's PLANNED trip —
@@ -1028,7 +1080,10 @@ export interface MissedBusInput {
    * The riding fact the off-route clock dropped last (`session.clearedRiding`)
    * — a boarding the rider made, which `riding` no longer says (75.3).
    */
-  clearedRiding?: Pick<RidingState, 'legIndex' | 'tripId' | 'vehicleId'> | null
+  clearedRiding?:
+    | (Pick<RidingState, 'legIndex' | 'tripId' | 'vehicleId'> &
+        Partial<Pick<RidingState, 'boardedAt' | 'offRouteSince'>>)
+    | null
   currentLegIndex: number
   departureOverrideMs: number | null
   legs: Leg[]
@@ -1200,8 +1255,9 @@ export function classifyMissedBus(
   //    matcher sliding progress back (100 -> 97 -> 88 at 16:42 on that ride,
   //    see 64.2) cannot un-finish it;
   //  - the riding fact the clock dropped named THIS leg's run, with a real
-  //    vehicle behind it: the rider was aboard it, whatever came after (a bus
-  //    on a road detour reads the same way — 47.1).
+  //    vehicle behind it, carried on the route for a minute or more: the
+  //    rider was aboard it, whatever came after (a bus on a road detour reads
+  //    the same way — 47.1).
   const boardTripId: string | null =
     boardLeg.trip?.gtfsId || boardLeg.tripId || null
   const boardLegFinished =
@@ -1212,7 +1268,10 @@ export function classifyMissedBus(
     boardTripId != null &&
     clearedRiding.tripId === boardTripId &&
     clearedRiding.legIndex === boardLegIndex &&
-    ridingFactIsEvidenced(clearedRiding)
+    ridingFactIsEvidenced(clearedRiding) &&
+    // ...and carried, not glimpsed (77.3): a fact that went off route seconds
+    // after it was set is no evidence the rider rode anything.
+    droppedRidingFactWasHeld(clearedRiding)
   if (boardLegFinished || rodeThisRun) return null
 
   if (

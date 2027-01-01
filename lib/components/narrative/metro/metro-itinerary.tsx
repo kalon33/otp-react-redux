@@ -166,14 +166,20 @@ const DepartureTimes = styled.div`
 `
 
 /**
- * The row's other departures (DepartureTimesList) as small chips: 28 px tall
- * with a 44 px hit area, never the 44 px buttons the rider asked to have
- * taken away on 2026-09-23 (21.5). font-size 0 drops the list's ", " / " or "
- * text from view (screen readers still read it); the departure the card is on
- * is the "You leave" time already, so its chip is not repeated.
+ * The row's departures (DepartureTimesList) as small chips: 28 px tall with a
+ * 44 px hit area, never the 44 px buttons the rider asked to have taken away
+ * on 2026-09-23 (21.5). font-size 0 drops the list's ", " / " or " text from
+ * view (screen readers still read it).
+ *
+ * No chip may move or change size on a tap (82.2: "Buttons change when you
+ * press on them. Should never happen"). So the departure the card is on keeps
+ * its slot, marked by colour and ring only (same weight, same padding), and
+ * the strip always takes a line of its own, so the "You leave" text beside it
+ * cannot push it around when the time in it changes.
  */
 const OtherDepartures = styled.span`
   display: flex;
+  flex-basis: 100%;
   flex-wrap: wrap;
   font-size: 0;
   gap: 6px;
@@ -208,8 +214,26 @@ const OtherDepartures = styled.span`
   &&& button.timeInfo:active {
     background-color: var(--tn-border);
   }
-  &&& .timeInfo.active {
-    display: none;
+  &&& .timeInfo.active,
+  &&& button.timeInfo.active:active {
+    background-color: var(--tn-accent-soft);
+    box-shadow: inset 0 0 0 1.5px var(--tn-accent);
+    color: var(--tn-accent);
+  }
+  /* Left while the card was open: grey, in place. */
+  &&& .timeInfo.past {
+    color: var(--tn-text-3);
+  }
+  &&& .timeInfo.past:not(.active) {
+    background-color: transparent;
+  }
+  &&& .timeInfo.active.past {
+    background-color: var(--tn-surface-2);
+    box-shadow: inset 0 0 0 1.5px var(--tn-text-3);
+  }
+  &&& .timeInfo.realtime.past::before {
+    animation: none;
+    background: var(--tn-text-3);
   }
   /* ...and an opened card underlines every time that is not its own. */
   .metro-itin.expanded div.header &&& .timeInfo {
@@ -519,6 +543,8 @@ type Props = {
     }
   ) => void
   defaultFareType: FareProductSelector
+  /** Departure times before this minute have left (82.2); opened card only. */
+  departedBefore?: number | null
   /** This is true when there is only one itinerary being shown and the itinerary-body is visible */
   expanded: boolean
   intl: IntlShape
@@ -741,6 +767,7 @@ export class MetroItinerary extends NarrativeItinerary {
       beginGoMode,
       co2Config,
       defaultFareType,
+      departedBefore,
       expanded,
       intl,
       itinerary,
@@ -978,6 +1005,7 @@ export class MetroItinerary extends NarrativeItinerary {
                   {hasOtherDepartures && (
                     <OtherDepartures className="other-departures">
                       <DepartureTimesList
+                        departedBefore={departedBefore}
                         expanded={expanded}
                         itinerary={itinerary}
                         setActiveItinerary={setActiveItinerary}

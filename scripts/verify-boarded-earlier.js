@@ -33,6 +33,14 @@
  * `[go-mode] auto replan (boarded-earlier) refused: arrives-later` in the page
  * console. A boarded-EARLIER test needs a bus that boards earlier and alights
  * no later; the later bus is now asserted separately, as the refusal it is.
+ *
+ * STRIP_RIDDEN_LIVE=1 forces the night where the ridden bus has no live
+ * prediction (backlog 41.4): every stop time the app and this script read for
+ * that one trip is turned back into the bare timetable. On such a night the app
+ * projects the alight from where the bus is now, and the simulated ride runs
+ * well off the timetable, so step (3) asserts whose trip it is and that the
+ * time is marked projected and not live — never what the clock reads. A bus
+ * with live data is preferred, and held to the 2-minute rule as before.
  */
 const puppeteer = require('puppeteer')
 
@@ -47,6 +55,7 @@ const SIM_SPEED = 16
 const FROM = { lat: 44.9205, lon: -93.276, name: 'Test origin' }
 const TO = { lat: 44.9778, lon: -93.2707, name: 'Downtown Minneapolis' }
 const FAKE_VEHICLE_ID = 'TEST:8148'
+const STRIP_RIDDEN_LIVE = process.env.STRIP_RIDDEN_LIVE === '1'
 
 const fmt = (ms) =>
   ms == null
@@ -89,6 +98,50 @@ const EXIT_SKIP = 75
 function skip(reason) {
   console.log(`SKIP: ${reason}`)
   process.exit(EXIT_SKIP)
+}
+
+/**
+ * Runs IN THE PAGE (STRIP_RIDDEN_LIVE): wraps fetch so every stop time the app
+ * receives for `tripId` reads as timetable only. `window.__strippedLive` counts
+ * the records that did carry live data.
+ */
+function stripLiveData(tripId) {
+  window.__strippedLive = 0
+  const strip = (node, inherited) => {
+    if (!node || typeof node !== 'object') return
+    const mine =
+      inherited ||
+      [node.id, node.gtfsId, node.trip?.id, node.trip?.gtfsId].includes(tripId)
+    if (mine && node.realtimeState !== undefined) {
+      if (node.realtimeState !== 'SCHEDULED') window.__strippedLive++
+      node.realtimeState = 'SCHEDULED'
+      if ('realtime' in node) node.realtime = false
+      if ('realtimeArrival' in node) {
+        node.realtimeArrival = node.scheduledArrival
+      }
+      if ('realtimeDeparture' in node) {
+        node.realtimeDeparture = node.scheduledDeparture
+      }
+      if ('arrivalDelay' in node) node.arrivalDelay = 0
+      if ('departureDelay' in node) node.departureDelay = 0
+    }
+    Object.values(node).forEach((child) => strip(child, mine))
+  }
+  const realFetch = window.fetch.bind(window)
+  window.fetch = async (input, init) => {
+    const res = await realFetch(input, init)
+    if (!String(input?.url || input).includes('/gtfs/v1')) return res
+    const body = await res
+      .clone()
+      .json()
+      .catch(() => null)
+    if (!body) return res
+    strip(body, false)
+    return new Response(JSON.stringify(body), {
+      headers: { 'Content-Type': 'application/json' },
+      status: res.status
+    })
+  }
 }
 
 async function main() {
@@ -314,16 +367,24 @@ async function main() {
     if (!alight) return null
     return {
       alightEpoch: stEpoch(alight, false),
+      // The app's own test for a live prediction (hasLiveArrival).
+      live:
+        LIVE.includes(alight.realtimeState) && alight.realtimeArrival != null,
+      scheduledEpoch: (alight.serviceDay + alight.scheduledArrival) * 1000,
       stopIds: sts.map((st) => st.stop.gtfsId)
     }
   }
 
   // Walk the candidates once, keeping the first that serves both stops on each
   // side of the planned departure: `other` is what the rider is pretended to
-  // be on, `laterBus` is the refusal case at the end of the run.
+  // be on, `laterBus` is the refusal case at the end of the run. A later-found
+  // earlier bus replaces `other` only if it has a live alight and `other` has
+  // none.
   let other = null
   let otherAlight = null
   let otherStopIds = null
+  let otherScheduled = null
+  let otherLive = false
   let laterBus = null
   let laterAlight = null
   const seenTripIds = new Set()
@@ -331,14 +392,17 @@ async function main() {
     if (seenTripIds.has(c.tripId)) continue
     seenTripIds.add(c.tripId)
     if (seenTripIds.size > 10) break
-    if (other && laterBus) break
+    if (other && laterBus && (otherLive || STRIP_RIDDEN_LIVE)) break
     // eslint-disable-next-line no-await-in-loop
     const info = await alightOf(c)
     if (info) {
       const arrivesLater = info.alightEpoch > plan.plannedEnd + ARRIVAL_SLACK_MS
-      if (!other && !arrivesLater) {
+      const firstLive = info.live && !otherLive && c.dep < plan.plannedBoard
+      if (!arrivesLater && (!other || firstLive)) {
         other = c
         otherAlight = info.alightEpoch
+        otherScheduled = info.scheduledEpoch
+        otherLive = info.live
         // The spliced replan must board at one of THIS trip's own stops.
         otherStopIds = info.stopIds
       } else if (!laterBus && arrivesLater) {
@@ -360,6 +424,14 @@ async function main() {
         'by acceptAutoReplan, which is the behaviour, not the bug (6.12/6.27).'
     )
   }
+  if (STRIP_RIDDEN_LIVE) {
+    otherAlight = otherScheduled
+    otherLive = false
+    console.log(
+      `[setup] STRIP_RIDDEN_LIVE: trip ${other.tripId} has its live data ` +
+        'removed for this run'
+    )
+  }
   console.log(
     `[setup] "actual" bus: trip ${other.tripId} "${other.headsign}" ` +
       `departs board stop ${fmt(other.dep)} (planned ${fmt(
@@ -368,7 +440,13 @@ async function main() {
       `(planned trip alights ${fmt(plan.plannedEnd)}) — ` +
       `${((plan.plannedEnd - otherAlight) / 60000).toFixed(1)} min earlier`
   )
-  if (Math.abs(otherAlight - plan.plannedEnd) < 180000) {
+  if (!otherLive) {
+    console.log(
+      `[setup] no live times: no eligible bus has a live alight, trip ${other.tripId} ` +
+        'is timetable only'
+    )
+  }
+  if (otherLive && Math.abs(otherAlight - plan.plannedEnd) < 180000) {
     console.log(
       '[warn] planned and other trips alight <3 min apart — ' +
         'live-times assertion will be weak this run'
@@ -389,6 +467,7 @@ async function main() {
     if ((req.postData() || '').includes('vehiclePositions')) req.abort()
     else req.continue()
   })
+  if (STRIP_RIDDEN_LIVE) await page.evaluate(stripLiveData, other.tripId)
   await page.evaluate(() => window.__beginGoMode(window.__plannedItinerary))
   await page.waitForFunction(
     () =>
@@ -595,6 +674,8 @@ async function main() {
   // chain converges rather than sampling one instant. ----
   let live = null
   let converged = false
+  let wasAboard = false
+  let lastSeen = null
   const liveDeadline = Date.now() + 120000
   while (Date.now() < liveDeadline) {
     live = await page.evaluate(() => {
@@ -605,30 +686,64 @@ async function main() {
           ? g.riding.legIndex
           : legs.findIndex((l) => l.transitLeg)
       return {
+        active: g.isActive,
+        firstTripId: legs[0]?.trip?.gtfsId || legs[0]?.tripId,
         idx,
+        matchLegIndex: g.routeMatch?.legIndex ?? null,
         ridingTripId: g.riding?.tripId,
         times: g.liveLegTimes?.[idx] ?? null
       }
     })
-    if (
-      live.times?.alightEpoch != null &&
-      Math.abs(live.times.alightEpoch - otherAlight) <= 120000
-    ) {
-      converged = true
-      break
-    }
-    await new Promise((resolve) => setTimeout(resolve, 5000))
+    const seen =
+      `riding ${live.ridingTripId} leg ${live.idx} ` +
+      `(matched leg ${live.matchLegIndex}), ` +
+      `alight ${fmt(live.times?.alightEpoch)} ` +
+      `projected=${live.times?.alightProjected} ` +
+      `realtime=${live.times?.alightRealtime}`
+    if (seen !== lastSeen) console.log(`[poll] ${seen}`)
+    lastSeen = seen
+    const aboard = live.ridingTripId === other.tripId
+    converged = otherLive
+      ? live.times?.alightEpoch != null &&
+        Math.abs(live.times.alightEpoch - otherAlight) <= 120000
+      : aboard &&
+        live.idx === 0 &&
+        live.firstTripId === other.tripId &&
+        live.times?.alightEpoch != null &&
+        live.times.alightProjected === true &&
+        live.times.alightRealtime === false
+    if (converged) break
+    // Once off the bus nothing here can converge; say so now instead of
+    // reporting whatever the last sample happens to hold 120s later.
+    if (!live.active || (wasAboard && !aboard)) break
+    wasAboard = wasAboard || aboard
+    await new Promise((resolve) => setTimeout(resolve, 1000))
   }
   console.log(
-    `[live-times] leg ${live?.idx} (riding trip ${live?.ridingTripId}): ` +
-      `alight ${fmt(live?.times?.alightEpoch)} — ` +
-      `ridden-trip truth ${fmt(otherAlight)}, planned-trip ${fmt(
-        plan.plannedEnd
-      )}`
+    `[live-times] leg ${live?.idx} (riding trip ${live?.ridingTripId}, ` +
+      `first leg trip ${live?.firstTripId}): ` +
+      `alight ${fmt(live?.times?.alightEpoch)} ` +
+      `projected=${live?.times?.alightProjected} ` +
+      `realtime=${live?.times?.alightRealtime} — ` +
+      (otherLive
+        ? `ridden-trip truth ${fmt(otherAlight)}, `
+        : 'no live times, clock not compared; ') +
+      `planned-trip ${fmt(plan.plannedEnd)}`
   )
+  if (STRIP_RIDDEN_LIVE) {
+    const n = await page.evaluate(() => window.__strippedLive)
+    console.log(`[strip] ${n} live stop-time records removed from the app`)
+  }
   if (!converged) {
+    const left =
+      !live?.active || (wasAboard && live.ridingTripId !== other.tripId)
     throw new Error(
-      'live leg times never anchored to the ridden trip within 120s'
+      left
+        ? 'the rider left the ridden bus before its leg times settled'
+        : otherLive
+        ? 'live leg times never anchored to the ridden trip within 120s'
+        : 'no live times: the ridden trip never showed a projected, not-live ' +
+          'alight within 120s'
     )
   }
 
@@ -710,8 +825,9 @@ async function main() {
   await browser.close()
 
   console.log(
-    '\nPASS: matched tripId → riding fact → live leg times → auto-replan, ' +
-      'and a later bus is refused'
+    '\nPASS: matched tripId → riding fact → ' +
+      (otherLive ? 'live leg times' : 'projected leg times (no live times)') +
+      ' → auto-replan, and a later bus is refused'
   )
 }
 

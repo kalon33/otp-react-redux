@@ -80,9 +80,11 @@ describe('lib > reducers > vehicle poll continuity (25.4)', () => {
     // First poll creates the entry empty (MVTA before its feed was wired up).
     let s = reducer(initial, poll([], '2:465'))
     expect(s.transitIndex.routes['2:465'].vehicles).toEqual([])
+    // The first response counts itself too (27.2: the card reads this count).
+    expect(s.transitIndex.routes['2:465'].emptyVehiclePolls).toBe(1)
     s = reducer(s, poll([], '2:465'))
     expect(s.transitIndex.routes['2:465'].vehicles).toEqual([])
-    expect(s.transitIndex.routes['2:465'].emptyVehiclePolls).toBe(1)
+    expect(s.transitIndex.routes['2:465'].emptyVehiclePolls).toBe(2)
   })
 
   it('other routes are untouched by one route s empty poll', () => {

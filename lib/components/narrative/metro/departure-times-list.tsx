@@ -62,6 +62,8 @@ export function minutesAfterRowDeparture(
 }
 
 type DepartureTimesProps = {
+  /** Departures before this minute have left and are greyed (82.2). */
+  departedBefore?: number | null
   expanded?: boolean
   itinerary: ItineraryWithIndex & {
     allStartTimes?: ItineraryStartTime[]
@@ -74,6 +76,7 @@ interface TimeButtonProps {
   active?: boolean
   displayedTime: number
   itinerary: ItineraryWithIndex
+  past?: boolean
   realTime?: boolean
   setActiveItinerary?: SetActiveItineraryHandler
 }
@@ -82,6 +85,7 @@ const TimeButton = ({
   active,
   displayedTime,
   itinerary,
+  past,
   realTime,
   setActiveItinerary
 }: TimeButtonProps) => {
@@ -89,6 +93,7 @@ const TimeButton = ({
   const classNames = ['timeInfo']
   if (realTime) classNames.push('realtime')
   if (active) classNames.push('active')
+  if (past) classNames.push('past')
   const timeString = intl.formatTime(displayedTime)
   const realtimeStatus = realTime
     ? intl.formatMessage({ id: 'components.StopTimeCell.realtime' })
@@ -97,17 +102,21 @@ const TimeButton = ({
 
   const handleClick = useCallback(
     (e: MouseEvent) => {
+      // The selected time does nothing (82.2). The click still reaches the
+      // card, which in the collapsed list opens it on this same departure.
+      if (active) return
       setActiveItinerary && setActiveItinerary(itinerary)
       // Don't let MetroItinerary.handleClick execute, it will set another itinerary as active.
       e.stopPropagation()
     },
-    [itinerary, setActiveItinerary]
+    [active, itinerary, setActiveItinerary]
   )
   // If setActiveItinerary is set, use a button, otherwise render the time as span without interaction.
   const Wrapper = setActiveItinerary ? 'button' : 'span'
 
   return (
     <Wrapper
+      aria-pressed={setActiveItinerary ? !!active : undefined}
       className={classNames.length ? classNames.join(' ') : undefined}
       onClick={setActiveItinerary ? handleClick : undefined}
       title={label}
@@ -128,6 +137,7 @@ const TimeButton = ({
  * MetroItinerary._confirmLaterDeparture.
  */
 const DepartureTimesList = ({
+  departedBefore,
   expanded,
   itinerary,
   setActiveItinerary,
@@ -145,6 +155,13 @@ const DepartureTimesList = ({
     )
   }
 
+  // The departure the card is on; failing that (another variant leaving the
+  // same minute, which the list does not repeat) the one at its time.
+  const listed = itinerary.allStartTimes.some(
+    (time) => time.itinerary.index === itinerary.index
+  )
+  const ownStart = listed ? null : getFirstLegStartTime(itinerary.legs)
+
   return (
     <FormattedList
       type="disjunction"
@@ -155,10 +172,18 @@ const DepartureTimesList = ({
           : getFirstLegStartTime(legs)
         return (
           <TimeButton
-            active={itinOption.index === itinerary.index}
+            active={
+              listed
+                ? itinOption.index === itinerary.index
+                : getFirstLegStartTime(legs) === ownStart
+            }
             displayedTime={displayedTime}
             itinerary={itinOption}
             key={displayedTime}
+            past={
+              departedBefore != null &&
+              getFirstLegStartTime(legs) < departedBefore
+            }
             realTime={realtime}
             setActiveItinerary={setActiveItinerary}
           />

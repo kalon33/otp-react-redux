@@ -53,9 +53,13 @@ const STOP_8 = '1:53311'
  * toward 1:53313 — the nearest stop was the one just passed, which is backlog
  * 75.8 — so by position the anchor is now 1:53313 itself and the guard would
  * only be tested against the clock.
+ *
+ * …and since 77.1 a sharp fix past the feed's next stop overrules it too, so
+ * the anchor is named with no fix at all: the anchor is the premise here, not
+ * the subject; the case below pins what the fix says.
  */
 const downstream = (nowMs = TRIP_READ_MS) =>
-  getDownstreamStops(trip, { nextStopId: STOP_8 }, RIDER_POS, DEST, nowMs)
+  getDownstreamStops(trip, { nextStopId: STOP_8 }, null, DEST, nowMs)
 
 const byStopId = (stops: any[], id: string) =>
   stops.find((s) => s.stop.id === id)
@@ -81,6 +85,18 @@ describe('util > go-mode > the 8/9 backwards itinerary', () => {
     expect(
       trip.stopTimes.slice(10, 13).map((st: any) => st.arrivalDelay)
     ).toEqual([664, 617, 605])
+  })
+
+  it('by the rider’s fix, 112 m past stop 8, the bus is heading to 1:53313 (75.8, 77.1)', () => {
+    expect(
+      getDownstreamStops(
+        trip,
+        { nextStopId: STOP_8 },
+        RIDER_POS,
+        DEST,
+        TRIP_READ_MS
+      )[0].stop.id
+    ).toBe('1:53313')
   })
 
   it('resolves the poisoned stop from the schedule, not nine minutes into the past (8/9)', () => {

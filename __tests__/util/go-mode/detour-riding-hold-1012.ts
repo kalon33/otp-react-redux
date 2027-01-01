@@ -91,7 +91,9 @@ jest.mock('@opentripplanner/core-utils', () => {
  * tap, so its board time is 16:17:15 — the tap keeps an evidenced board
  * time, as on the phone. It read 16:17:17 until 54.6 aged the replay's frames
  * against the sim clock, which lets the matcher age-correct them as it does
- * on a live ride.)
+ * on a live ride. Since 77.2(b) the matcher no longer establishes it on one
+ * frame scored twice, so the tap's 16:17:26 is the board time — see
+ * BOARDED_TAPPED below.)
  *
  * 2026-10-29 (R14 of the isolated stress-test session): replayed WITHOUT the
  * tap, the match is `high` from 16:17:15 and never `confirmed` — which is
@@ -224,13 +226,26 @@ async function replay(fx: any, { tap = true }: { tap?: boolean } = {}) {
 const clone = (x: any) => JSON.parse(JSON.stringify(x))
 
 jest.setTimeout(600000)
+/**
+ * The board time the trip records (77.2(b), 2026-12-30). It was 16:17:15, the
+ * replay's first tick: the trip starts with the rider at the platform and
+ * 8143's frame (16:16:43, 62 m, stopped at 98th St) older than any fix the
+ * trip holds, so nothing could say the rider was beside it when the feed saw
+ * it — and one frame scored on two ticks established the ride. A first
+ * establishment now needs a time-aligned frame or two distinct frames: the
+ * rider's own tap (16:17:26) boards them when they tapped, and without it the
+ * second frame (16:16:53, seen 16:17:42) does, at 16:17:43.
+ */
+const BOARDED_TAPPED = '16:17:26'
+const BOARDED_HIGH = '16:17:43'
+
 ;(fixture ? describe : describe.skip)(
   'the 2026-10-12 detour, replayed (47.1)',
   () => {
     it('without the hold reproduces the ride (and keeps the board time)', async () => {
       // Today's riding decision exactly: nothing ever reads as held. Item (7)
-      // is independent of the hold, so the re-established fact keeps 16:17:15
-      // here where main re-stamped it 16:31:44.
+      // is independent of the hold, so the re-established fact keeps its board
+      // time (BOARDED_TAPPED) here where main re-stamped it 16:31:44.
       const spy = jest
         .spyOn(vehicleCompany, 'ridingHeldByVehicle')
         .mockReturnValue(false)
@@ -244,7 +259,7 @@ jest.setTimeout(600000)
       const back = r.sets.find((e) => e.t > at('16:24:31'))
       expect(hhmmss(back?.t)).toBe('16:31:42')
       expect(back?.p.vehicleId).toBe(VEHICLE)
-      expect(hhmmss(back?.p.boardedAt)).toBe('16:17:15')
+      expect(hhmmss(back?.p.boardedAt)).toBe(BOARDED_TAPPED)
       expect(r.holds).toEqual([])
     })
 
@@ -254,11 +269,11 @@ jest.setTimeout(600000)
       expect(r.clears).toEqual([])
       const bike = r.transitions.find((e) => e.p?.legIndex === 2)
       expect(hhmmss(bike?.t)).toBe('16:45:33')
-      // Every riding fact the trip wrote is 8143, boarded at 16:17:15.
+      // Every riding fact the trip wrote is 8143, boarded at BOARDED_TAPPED.
       for (const s of r.sets) {
         expect(s.p.vehicleId).toBe(VEHICLE)
         expect(s.p.tripId).toBe(TRIP)
-        expect(hhmmss(s.p.boardedAt)).toBe('16:17:15')
+        expect(hhmmss(s.p.boardedAt)).toBe(BOARDED_TAPPED)
       }
       // The hold engages as the bus leaves the shape and lets go as it
       // rejoins, with the bus a few metres from the rider both times.
@@ -292,7 +307,7 @@ jest.setTimeout(600000)
         .map((n) => [hhmmss(n.t), n.type])
       expect(pushed).toEqual([])
       expect(r.confirms).toEqual([])
-      // One riding fact, 8143, from 16:17:15 to the BICYCLE transition. Every
+      // One riding fact, 8143, from BOARDED_HIGH to the BICYCLE transition. Every
       // time below is one fix earlier than 47.1 measured it on its own tree
       // (16:17:16, 16:45:34, 16:23:00/16:31:43, 16:23:02): since 75.29 each
       // fix plays at its own recorded time, the same shift the tapped cases
@@ -300,7 +315,7 @@ jest.setTimeout(600000)
       for (const s of r.sets) {
         expect(s.p.vehicleId).toBe(VEHICLE)
         expect(s.p.tripId).toBe(TRIP)
-        expect(hhmmss(s.p.boardedAt)).toBe('16:17:15')
+        expect(hhmmss(s.p.boardedAt)).toBe(BOARDED_HIGH)
       }
       const bike = r.transitions.find((e) => e.p?.legIndex === 2)
       expect(hhmmss(bike?.t)).toBe('16:45:33')

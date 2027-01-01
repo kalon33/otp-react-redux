@@ -358,3 +358,42 @@ export function ridingHeldByVehicle(input: {
     company.matchedHigh && company.togetherFrames >= COMPANY_HIGH_SUSTAIN_FRAMES
   )
 }
+
+/**
+ * Is the bus the riding fact names still MATCHED to the rider — the condition
+ * under which the riding-leg hold in `shouldTransitionToNextLeg` applies
+ * (backlog 77.2a)?
+ *
+ * Looser than {@link ridingHeldByVehicle} on purpose. That one keeps a fact
+ * alive against the shape clock, so it asks for sustained company; this one
+ * only asks whether the rider is still visibly on the bus the plan has them
+ * on, so a leg change cannot walk them off it on shape proximity. A `high`
+ * or `confirmed` match naming the fact's bus (or trip), on a fact that names
+ * a real bus, is enough — unless the company record for that bus has already
+ * judged the two apart, which is the evidence that the rider got off.
+ *
+ * On 2026-12-09 at 12:35:39 the 539 (SL-60149) was `high` on its 44th frame,
+ * 858 consecutive matches, when the leg advanced 2 → 4 off it.
+ */
+export function ridingVehicleStillMatched(input: {
+  company: VehicleCompany | null | undefined
+  match: VehicleMatchResult | null | undefined
+  riding: RidingState | null | undefined
+}): boolean {
+  const { company, match, riding } = input
+  const vehicleId = riding?.vehicleId
+  if (!riding?.tripId || !vehicleId || vehicleId.startsWith('route:')) {
+    return false
+  }
+  if (!match) return false
+  const names =
+    match.vehicleId === vehicleId ||
+    (match.tripId != null && match.tripId === riding.tripId)
+  if (!names) return false
+  if (match.confidence !== 'high' && match.confidence !== 'confirmed') {
+    return false
+  }
+  if (company && company.vehicleId === vehicleId && company.verdict === 'apart')
+    return false
+  return true
+}

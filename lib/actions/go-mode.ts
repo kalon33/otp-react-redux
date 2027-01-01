@@ -11,7 +11,9 @@ import type { Itinerary, LatLngArray, Leg } from '@opentripplanner/types'
 import {
   ABOARD_CHECK_MAX_CONCURRENT,
   ABOARD_CHECK_SETTLE_MS,
+  aboardLegEndsAtRider,
   builtAlightStop,
+  dropStopsUnderfoot,
   findStopTimeIndex,
   getDownstreamStops,
   hasLiveArrival,
@@ -19,6 +21,7 @@ import {
   markStaleLegTimes,
   mergeLiveTimePoint,
   ONBOARD_CANDIDATE_SETTLE_MS,
+  onboardBoardIndex,
   onwardRouteOfItinerary,
   paceCandidatePlans,
   pickSameRouteAlight,
@@ -59,10 +62,12 @@ import {
   trackAccessBoard,
   trackBoardStopDwell,
   trackEarlyAlight,
+  vehiclePassedLegEnd,
   vehiclePassedRiderStop,
   vehicleReachedBoardStop
 } from '../util/go-mode/riding'
 import {
+  ONBOARD_CONFIRM_FIX_MAX_AGE_MS,
   onboardConfirmRecheck,
   pickRecheckedAlight,
   recheckChangedTrip
@@ -71,6 +76,12 @@ import type { OnboardConfirmCheck } from '../util/go-mode/onboard-confirm'
 import { stopOriginAboard } from '../util/go-mode/stop-origin'
 import { registerGoModeClock } from '../util/go-mode/clock'
 import type { EarlyAlightRecord } from '../util/go-mode/riding'
+import {
+  buildBoardedEarlierStash,
+  falseBoardRestoreVerdict,
+  falseBoardUndoDue
+} from '../util/go-mode/false-board-undo'
+import type { BoardedEarlierStash } from '../util/go-mode/false-board-undo'
 import {
   estimateBikeSpeedMps,
   recordRiderSpeedAnchorSample,
@@ -158,6 +169,7 @@ import {
   findVehicleById,
   findVehicleForTrip,
   RIDER_AT_BOARD_STOP_M,
+  isCoarseFix,
   isVehicleRecordFresh,
   matchFollowsRoute,
   matchProvesAboard,
@@ -182,7 +194,6 @@ import {
 import {
   extractItineraryTimedPoints,
   findClosestPolylineIndex,
-  haversineDistance,
   sliceTripGeometryForLeg
 } from '../util/go-mode/geometry'
 import {
@@ -192,6 +203,7 @@ import {
 import type { TimedSimulationPoint } from '../util/go-mode/geometry'
 import {
   resumedDepartureOverride,
+  resumedRiderPickedTripId,
   resumedTransitionedLegIndex
 } from '../util/go-mode/session-persistence'
 import { storeItem } from '../util/safe-storage'
@@ -199,6 +211,7 @@ import { createTripSession } from '../util/go-mode/trip-session'
 import {
   pushRiderFix,
   ridingHeldByVehicle,
+  ridingVehicleStillMatched,
   trackRidingCompany
 } from '../util/go-mode/vehicle-company'
 import {
@@ -548,6 +561,21 @@ function noteRejectedFix(position: GeolocationPosition) {
     count: rejectedFixCount,
     latitude: String(c?.latitude),
     longitude: String(c?.longitude),
+    source: (position as TaggedPosition)?.source ?? null
+  })
+}
+
+// Fixes handlePositionUpdate stored but held the trip still on (80.1:
+// accuracy above COARSE_FIX_HOLD_M). Same cadence as noteRejectedFix, so a
+// Precise-Location-off phone's 1 Hz run of them costs one line a minute.
+let heldCoarseFixCount = 0
+
+function noteHeldCoarseFix(position: GeolocationPosition) {
+  heldCoarseFixCount += 1
+  if (heldCoarseFixCount !== 1 && heldCoarseFixCount % 60 !== 0) return
+  recordSessionEvent('position-held-coarse', {
+    accuracy: position.coords.accuracy,
+    count: heldCoarseFixCount,
     source: (position as TaggedPosition)?.source ?? null
   })
 }
@@ -1125,6 +1153,11 @@ export const RESUME_GPS_SIMULATION = 'RESUME_GPS_SIMULATION'
 export const SET_ARRIVED = 'SET_ARRIVED'
 export const SET_DEPARTURE_OVERRIDE = 'SET_DEPARTURE_OVERRIDE'
 export const SET_EARLY_ALIGHT = 'SET_EARLY_ALIGHT'
+/**
+ * What a boarded-earlier swap replaced (77.3), or null — see
+ * util/go-mode/false-board-undo. Reduced (create-otp-reducer delegates it).
+ */
+export const SET_BOARDED_EARLIER_STASH = 'SET_BOARDED_EARLIER_STASH'
 export const SET_GO_MODE_ACTIVE_LEG = 'SET_GO_MODE_ACTIVE_LEG'
 export const SET_GO_MODE_BACKGROUNDED = 'SET_GO_MODE_BACKGROUNDED'
 export const SET_MAP_FOLLOW = 'SET_MAP_FOLLOW'
@@ -1467,6 +1500,9 @@ export const setPlanStopOffer = createAction<{ tripId: string } | null>(
  * next boarding — see the reducer case and handlePositionUpdate.
  */
 export const setEarlyAlight = createAction<EarlyAlightRecord>(SET_EARLY_ALIGHT)
+export const setBoardedEarlierStash = createAction<BoardedEarlierStash | null>(
+  SET_BOARDED_EARLIER_STASH
+)
 export const addNotification = createAction<NotificationEvent>(ADD_NOTIFICATION)
 export const setTrackingError = createAction<GeolocationPositionError | null>(
   SET_TRACKING_ERROR
@@ -1566,6 +1602,9 @@ export function selectDeparture(
 ) {
   return async function (dispatch: any) {
     session.manualDepartureLock = true
+    // Which run that lock is for (82.1). A reset names none: the lock then
+    // stands for the plan as it is, and goes with it.
+    session.riderPickedTripId = epochMs == null ? null : tripGtfsId(tripId)
     dispatch(
       setDepartureOverride({
         ms: epochMs,
@@ -1581,6 +1620,37 @@ export function selectDeparture(
     // own bus, which is where the itinerary already is.
     await dispatch(retargetPlanToDeparture(epochMs, 'rider', tripId))
   }
+}
+
+/**
+ * The run a plan boards next: its first transit leg after `afterLegIndex`,
+ * passing over any the trip has already ridden (82.1). A plan re-timed
+ * part-way through a trip still carries the legs behind the rider.
+ */
+function nextBoardingTripId(
+  legs: Leg[] | undefined,
+  afterLegIndex = -1,
+  riddenTripIds: Array<string | null> = []
+): string | null {
+  const next = (legs || []).find((leg, i) => {
+    if (i <= afterLegIndex || !leg?.transitLeg) return false
+    const { tripId } = legBoardingDirection(leg)
+    return !riddenTripIds.some((ridden) => tripIdsMatch(ridden, tripId))
+  })
+  return next ? tripGtfsId(legBoardingDirection(next).tripId) : null
+}
+
+/**
+ * The run a plan about to replace the live one boards next (82.1). Must be
+ * asked before startGoModeTracking, which forgets the leg the trip had reached.
+ */
+function nextBoardingOnSwap(itinerary: Itinerary, live: any): string | null {
+  const reached = session.lastTransitionedLegIndex ?? 0
+  const ridden = (live?.activeItinerary?.legs || [])
+    .slice(0, reached)
+    .filter((leg: any) => leg?.transitLeg)
+    .map((leg: any) => legBoardingDirection(leg).tripId ?? null)
+  return nextBoardingTripId(itinerary?.legs, -1, ridden)
 }
 
 /**
@@ -2130,11 +2200,15 @@ export function retargetPlanToDeparture(
       `[go-mode] plan follows the card (${source}): leg ${boardLegIndex} -> ` +
         `trip ${tripId} at ${new Date(run.depMs).toISOString()} (23.3)`
     )
-    await dispatch(beginGoMode(candidate, { originUnchanged: true }))
-    // beginGoMode clears the lock along with the override it belonged to. The
-    // rider's pick outlives both: the plan is now their bus, and the anchor
-    // must not move it again behind them.
-    if (source === 'rider') session.manualDepartureLock = true
+    // The plan is now the rider's bus, and the anchor must not move it again
+    // behind them. Told to beginGoMode rather than put back after it: starting
+    // the plan runs its first tick, and the anchor with it (82.1).
+    await dispatch(
+      beginGoMode(candidate, {
+        originUnchanged: true,
+        riderPick: source === 'rider' ? { tripId } : undefined
+      })
+    )
   }
 }
 export const setNotificationConfig = createAction<{
@@ -2534,6 +2608,12 @@ export function beginGoMode(
      * own bike leg, which is most of any ride.
      */
     originUnchanged?: boolean
+    /**
+     * This plan IS the rider's own departure pick (82.1): the anchor is locked
+     * off it before its first tick. Absent, an earlier pick holds only if this
+     * plan still boards the picked run next.
+     */
+    riderPick?: { tripId: string | null }
     roundTrip?: RoundTripPlan | null
     /**
      * Distance units for turn-by-turn cue distances. Absent reads the
@@ -2649,7 +2729,27 @@ export function beginGoMode(
     // boarding, and `lastAutoAnchorMs` would let a coincidentally equal
     // departure on the new plan read as the anchor's own. `advanceToLeg`
     // already does exactly this at a leg change, for exactly this reason.
-    session.manualDepartureLock = false
+    //
+    // Unless the boarding still exists (82.1): the rider picked this run, or
+    // picked it earlier and this plan (a new way to the same bus) still boards
+    // it next. Settled HERE because startGoModeTracking below runs the plan's
+    // first tick, where the anchor would move an unlocked plan straight back —
+    // twelve "Use this" taps out of twelve on 2026-12-22. A new trip starts
+    // without the last one's pick, and a bus the rider is on is not ahead.
+    if (options.riderPick) {
+      session.riderPickedTripId = options.riderPick.tripId
+      session.manualDepartureLock = true
+    } else {
+      const pick = session.riderPickedTripId
+      const pickHolds =
+        pick != null &&
+        !options.newTrip &&
+        !!priorGoMode?.isActive &&
+        !tripIdsMatch(priorGoMode.riding?.tripId, pick) &&
+        tripIdsMatch(nextBoardingOnSwap(itinerary, priorGoMode), pick)
+      if (!pickHolds) session.riderPickedTripId = null
+      session.manualDepartureLock = pickHolds
+    }
     session.lastAutoAnchorMs = null
     // START_GO_MODE does NOT rebuild the session, so an arrival dwell armed on
     // the trip before this one would fire over the new trip — startReturnTrip
@@ -3190,6 +3290,14 @@ export function currentTransitionedLegIndex(): number | null {
 }
 
 /**
+ * The run the rider picked by hand for the boarding ahead, or null, for the
+ * session save (82.1) — read by main.js for the reason above.
+ */
+export function currentRiderPickedTripId(): string | null {
+  return session.riderPickedTripId
+}
+
+/**
  * Pick a saved trip back up after the page went away and came back.
  *
  * create-otp-reducer has already rebuilt the trip from storage by the time this
@@ -3206,6 +3314,13 @@ export function resumeGoModeTrip() {
   return async function (dispatch: any, getState: any) {
     const goMode = getState().otp?.goMode
     if (!goMode?.isActive || !goMode.activeItinerary) return
+    // The rider's departure pick (82.1), before anything can tick or save: its
+    // plan is installed, so there is no override left below to say whose it is.
+    const resumedPick = resumedRiderPickedTripId()
+    if (resumedPick) {
+      session.riderPickedTripId = resumedPick
+      session.manualDepartureLock = true
+    }
     dispatch(
       resumeGoMode({
         arrivedAt: goMode.arrivedAt ?? null,
@@ -4358,6 +4473,59 @@ export function reRouteFromCurrentPosition(
 }
 
 /**
+ * "Trip updated · {route} · in {n} min · {stop}" for a plan installed without
+ * asking: the new boarding is the fact the rider needs. Null for a plan with
+ * no boarding to name. Shared by applyAutoReroute and the wrong-boarding undo
+ * (77.3).
+ */
+function boardTripUpdatedNotification(
+  itinerary: Itinerary
+): NotificationEvent | null {
+  const firstTransitLeg = (itinerary.legs || []).find((l: any) => l.transitLeg)
+  if (!firstTransitLeg) return null
+  const departsInMin = Math.max(
+    0,
+    Math.round(
+      (Number(firstTransitLeg.startTime) - getCurrentTime().getTime()) / 60000
+    )
+  )
+  const intl = notifyIntl()
+  const message = intl.formatMessage(
+    {
+      defaultMessage: '{routeName} · in {minutes} min · {stopName}',
+      id: 'components.GoMode.notify.tripUpdatedBoard'
+    },
+    {
+      minutes: departsInMin,
+      routeName:
+        firstTransitLeg.routeShortName ||
+        firstTransitLeg.routeLongName ||
+        intl.formatMessage({
+          defaultMessage: 'your bus',
+          id: 'components.GoMode.notify.yourBus'
+        }),
+      stopName:
+        firstTransitLeg.from?.name ||
+        intl.formatMessage({
+          defaultMessage: 'the stop',
+          id: 'components.GoMode.notify.theStop'
+        })
+    }
+  )
+  return {
+    id: `TRIP_UPDATED_auto_${getCurrentTime().getTime()}`,
+    message,
+    priority: 'high',
+    timestamp: new Date(),
+    title: intl.formatMessage({
+      defaultMessage: 'Trip updated',
+      id: 'components.GoMode.notify.tripUpdatedTitle'
+    }),
+    type: 'TRIP_UPDATED'
+  }
+}
+
+/**
  * Apply a re-route candidate without asking (missed-bus auto-update: the old
  * itinerary is dead, so there is no decision to put to the rider) — but ONLY
  * one that keeps the rider on the route they chose (same route, next
@@ -4461,54 +4629,146 @@ export function applyAutoReroute(
     // stale-origin recovery (12.13), where the swap corrects the plan's own
     // starting point and the rider's guidance simply becomes true. Buzzing
     // them with "your bus · in 0 min · the stop" would be worse than silence.
-    const firstTransitLeg = (best.legs || []).find((l: any) => l.transitLeg)
-    if (!firstTransitLeg) return
-    const departsInMin = Math.max(
-      0,
-      Math.round(
-        (Number(firstTransitLeg.startTime) - getCurrentTime().getTime()) / 60000
-      )
-    )
-    const intl = notifyIntl()
-    const message = intl.formatMessage(
-      {
-        defaultMessage: '{routeName} · in {minutes} min · {stopName}',
-        id: 'components.GoMode.notify.tripUpdatedBoard'
-      },
-      {
-        minutes: departsInMin,
-        routeName:
-          firstTransitLeg.routeShortName ||
-          firstTransitLeg.routeLongName ||
-          intl.formatMessage({
-            defaultMessage: 'your bus',
-            id: 'components.GoMode.notify.yourBus'
-          }),
-        stopName:
-          firstTransitLeg.from?.name ||
-          intl.formatMessage({
-            defaultMessage: 'the stop',
-            id: 'components.GoMode.notify.theStop'
-          })
-      }
-    )
-    const notification: NotificationEvent = {
-      id: `TRIP_UPDATED_auto_${getCurrentTime().getTime()}`,
-      message,
-      priority: 'high',
-      timestamp: new Date(),
-      title: intl.formatMessage({
-        defaultMessage: 'Trip updated',
-        id: 'components.GoMode.notify.tripUpdatedTitle'
-      }),
-      type: 'TRIP_UPDATED'
-    }
+    const notification = boardTripUpdatedNotification(best)
+    if (!notification) return
     // After beginGoMode so the fresh trip's notification state keeps it.
     dispatch(addNotification(notification))
     if (!isReplayActive()) {
       showNotification(notification, getState().otp.goMode.notifications)
-      sendPush({ message, priority: 1, title: notification.title })
+      sendPush({
+        message: notification.message,
+        priority: 1,
+        title: notification.title
+      })
     }
+  }
+}
+
+/**
+ * Undoing a wrong boarding (77.3; cycle 40 Q4 = A, "Put back your trip if it
+ * still works, else re-plan"). Dispatched by the position tick once
+ * `falseBoardUndoDue` says the riding fact behind a boarded-earlier swap has
+ * been dropped while the matcher is still on the swapped-in transit leg.
+ *
+ * The swapped plan's first leg is a bus or train the rider is not on, with no
+ * street leg before it, so nothing else will ever repair it: the quiet access
+ * re-plan refuses transit legs by design, and the deviation card is all the
+ * rider gets (2026-12-09 12:37:22, then "Your stop · Terminal 2 Station · 2
+ * min" to a rider standing at Mall of America).
+ *
+ *  - The plan the swap replaced, from the street legs to its boarding, goes
+ *    back in when the rider can still make that boarding from where they are
+ *    (`falseBoardRestoreVerdict`): AUTO_REPLAN `false-board-restore`, then
+ *    "Trip updated" naming the boarding.
+ *  - Otherwise a re-plan from the rider's fix, applied without asking and held
+ *    to the replaced plan's route (`reRouteFromCurrentPosition`, the missed-bus
+ *    path's own; AUTO_REPLAN `false-board`), which posts its own "Trip updated".
+ *
+ * Both need a fix good enough to plan from (51.3); without one the stash is
+ * kept and the next tick asks again.
+ */
+export function undoFalseBoarding() {
+  return async function (dispatch: any, getState: any) {
+    const state = getState()
+    const goMode = state.otp?.goMode
+    const stash: BoardedEarlierStash | null =
+      goMode?.boardedEarlierStash ?? null
+    if (!goMode?.isActive || !stash) return
+    const fix: GeolocationPosition | null =
+      replanOriginPick(state)?.position ?? null
+    if (fix?.coords?.latitude == null || fix?.coords?.longitude == null) {
+      noteReplanOriginWait(dispatch, state, 'false-board')
+      // ...but not for ever: while it waits, the tick holds back the deviation
+      // card and the missed-bus check for the swapped leg. Past
+      // REPLAN_ORIGIN_MAX_AGE_MS the undo is given up and those come back.
+      const since = session.replanOriginWaitSince['false-board']
+      if (
+        since != null &&
+        getCurrentTime().getTime() - since > REPLAN_ORIGIN_MAX_AGE_MS
+      ) {
+        dispatch(setBoardedEarlierStash(null))
+        noteReplanOriginResume(dispatch, getState(), 'false-board', true)
+      }
+      return
+    }
+    noteReplanOriginResume(dispatch, state, 'false-board')
+    // Single shot: whichever way it goes, this boarding is undone once.
+    dispatch(setBoardedEarlierStash(null))
+
+    const nowMs = getCurrentTime().getTime()
+    const rider: [number, number] = [fix.coords.latitude, fix.coords.longitude]
+    const boardLeg = (stash.itinerary?.legs || [])[stash.boardLegIndex] as
+      | Leg
+      | undefined
+    const routeId = boardLeg ? getLegRouteId(boardLeg) : null
+    const tripId = boardLeg ? tripGtfsId(legTripId(boardLeg)) : null
+    const vehicle = boardLeg
+      ? heldRunVehicle(state, tripId, routeId, boardLeg.from, nowMs)
+      : null
+    const verdict = falseBoardRestoreVerdict({
+      nowMs,
+      observedBikeMps: observedBikeSpeedMps(),
+      rider,
+      stash,
+      vehicle
+    })
+    if (verdict.held) {
+      recordHeldRunVerdict(
+        dispatch,
+        'false-board-restore',
+        tripId,
+        verdict.held,
+        vehicle
+      )
+    }
+    // eslint-disable-next-line no-console
+    console.log(
+      `[go-mode] riding fact behind the ${new Date(
+        stash.atMs
+      ).toISOString()} boarded-earlier swap dropped (${stash.tripId}) — ` +
+        (verdict.restore
+          ? 'putting the replaced plan back (77.3)'
+          : `re-planning from here: ${verdict.why} (77.3)`)
+    )
+
+    if (verdict.restore) {
+      dispatch({
+        payload: {
+          accepted: true,
+          autoApply: true,
+          heldBoardMissed: false,
+          originGapM: originGapMeters(stash.itinerary, rider),
+          planLeftByRider: false,
+          projectedAtMs: null,
+          projectedM: 0,
+          reason: 'false-board-restore',
+          refusedBecause: null,
+          tMs: nowMs
+        },
+        type: AUTO_REPLAN
+      })
+      await dispatch(beginGoMode(stash.itinerary))
+      const notification = boardTripUpdatedNotification(stash.itinerary)
+      if (!notification) return
+      dispatch(addNotification(notification))
+      if (!isReplayActive()) {
+        showNotification(notification, getState().otp.goMode.notifications)
+        sendPush({
+          message: notification.message,
+          priority: 1,
+          title: notification.title
+        })
+      }
+      return
+    }
+
+    await dispatch(
+      reRouteFromCurrentPosition({
+        autoApply: true,
+        keepRouteId: routeId,
+        reason: 'false-board'
+      })
+    )
   }
 }
 
@@ -6311,11 +6571,12 @@ function aboardWindowFor(
   why: ReturnType<typeof aboardCheckWindow>
 } {
   const stopTimes = trip?.stopTimes || []
-  const coords = ctx.lastPosition?.coords
   const downstream = getDownstreamStops(
     trip,
     vehicle,
-    coords ? { lat: coords.latitude, lon: coords.longitude } : null,
+    // With its accuracy and age, so only a sharp, current fix can overrule
+    // the feed's next stop (77.1).
+    anchorFixOf(ctx.lastPosition),
     ctx.to,
     ctx.nowMs
   )
@@ -7725,6 +7986,18 @@ function goStraightToPlannedStop(planned: Itinerary) {
       getCurrentTime().getTime()
     )
     if (!alight) return false
+    // 77.1: the plan's stop by the clock is still ahead, but the rider is at
+    // it or past it — the list, not a trip that ends where it starts.
+    if (
+      alightIsUnderOrBehindRider(
+        trip,
+        vehicle,
+        alight,
+        goMode.tracking?.lastPosition || null
+      )
+    ) {
+      return false
+    }
     const legs: any[] = planned.legs || []
     const spliced = buildOnboardItinerary(
       trip,
@@ -8189,12 +8462,7 @@ function optimizeAlightFromTrip(options: {
     const lastPosition = goMode?.tracking?.lastPosition
 
     const { homeTimezone } = state.otp.config
-    const userPos = lastPosition
-      ? {
-          lat: lastPosition.coords.latitude,
-          lon: lastPosition.coords.longitude
-        }
-      : null
+    const userPos = anchorFixOf(lastPosition)
     // Wall clock on purpose, NOT getCurrentTime(). During a GPS simulation the
     // sim clock starts at the itinerary's start and advances by SCHEDULE deltas
     // while playback scales wall time by up to 25x, so it runs ahead of real
@@ -8207,12 +8475,17 @@ function optimizeAlightFromTrip(options: {
 
     const stops: OnboardStop[] = options.stops || []
     const nextPlace = stops[0] ?? to
-    const downstream = getDownstreamStops(
-      trip,
-      vehicle,
-      userPos,
-      { lat: nextPlace.lat, lon: nextPlace.lon },
-      nowMs
+    // 77.1: never offer the stop the rider is standing at — the trip built to
+    // it ends where it starts (2026-12-09, 98th & Humboldt).
+    const downstream = dropStopsUnderfoot(
+      getDownstreamStops(
+        trip,
+        vehicle,
+        userPos,
+        { lat: nextPlace.lat, lon: nextPlace.lon },
+        nowMs
+      ),
+      userPos
     )
     const sampled = selectCandidateStops(downstream, 5)
     const alsoAsk = new Set(options.alsoAskStopIds || [])
@@ -8566,6 +8839,108 @@ function optimizeAlightFromTrip(options: {
 }
 
 /**
+ * The rider's fix as the onboard anchor reads it (77.1): position and
+ * accuracy, and a fix older than ONBOARD_CONFIRM_FIX_MAX_AGE_MS (by the tick's
+ * clock) counts as unboundedly coarse — it still names the nearest stop, but
+ * never overrules the feed or rules a stop out.
+ */
+function anchorFixOf(
+  lastPosition: any
+): { accuracy: number | null; lat: number; lon: number } | null {
+  const c = lastPosition?.coords
+  if (c?.latitude == null || c?.longitude == null) return null
+  const ts = lastPosition?.timestamp
+  const old =
+    typeof ts === 'number' &&
+    Number.isFinite(ts) &&
+    getCurrentTime().getTime() - ts > ONBOARD_CONFIRM_FIX_MAX_AGE_MS
+  return {
+    accuracy: old ? Infinity : c.accuracy ?? null,
+    lat: c.latitude,
+    lon: c.longitude
+  }
+}
+
+/**
+ * Would the aboard leg to this option end at or behind the rider (77.1)?
+ * aboardLegEndsAtRider on the rider's current fix.
+ */
+function alightIsUnderOrBehindRider(
+  trip: any,
+  vehicle: any,
+  option: { stopId?: string | null; stopName?: string | null } | null,
+  lastPosition: any
+): boolean {
+  if (!option) return false
+  return aboardLegEndsAtRider(
+    trip,
+    vehicle?.nextStopId,
+    option,
+    anchorFixOf(lastPosition)
+  )
+}
+
+/**
+ * The rider's bus and the onward plan's first leg as ONE ride, when that leg is
+ * the same bus staying on past the chosen stop but its listed departure from
+ * there is already behind the clock (43.3). Null when it is anything else.
+ *
+ * The synthesized leg starts at now and legsAreOneRide wants its legs in start
+ * order, so a bus a few seconds late for the stop read as two rides: the row
+ * said "Off at I-35W & Lake St", and guidance — normalised again in beginGoMode
+ * after repairLegTimeInversions had put the legs in order — rode to 66th St
+ * (nightlies 2026-12-17, 2.9 s past; 12-23, 35.3 s past).
+ *
+ * The bus has not left a stop it is still approaching, so only that departure
+ * moves. The onward leg's own later times stand, its arrival above all; ours
+ * for the stop may be a mere schedule floor, so it is held to the first of
+ * them. An onward leg already over by now is stale, not a ride to join.
+ */
+function joinRideAlreadyDue(busLeg: any, next: any): any | null {
+  const now = Number(busLeg.startTime)
+  const nextEnd = Number(next?.endTime)
+  if (!(Number(next?.startTime) < now && nextEnd > now)) return null
+
+  const nextPlaces: any[] = next.intermediatePlaces || []
+  const firstAhead = Number(nextPlaces[0]?.arrivalTime ?? nextEnd)
+  const junction = Math.max(now, Math.min(Number(busLeg.endTime), firstAhead))
+  const clampPlaces = (places: any[], clamp: (t: number) => number) =>
+    places.map((p) => ({
+      ...p,
+      ...(p.arrivalTime != null
+        ? { arrivalTime: clamp(Number(p.arrivalTime)) }
+        : {}),
+      ...(p.departureTime != null
+        ? { departureTime: clamp(Number(p.departureTime)) }
+        : {})
+    }))
+
+  // The merge stays the judge of "same trip, same stop": handed the two in
+  // order, it either makes one leg of them or leaves both alone.
+  const merged = mergeAdjacentSameTripLegs([
+    {
+      ...busLeg,
+      endTime: junction,
+      intermediatePlaces: clampPlaces(busLeg.intermediatePlaces || [], (t) =>
+        Math.min(t, junction)
+      )
+    },
+    {
+      ...next,
+      ...(next.intermediatePlaces
+        ? {
+            intermediatePlaces: clampPlaces(nextPlaces, (t) =>
+              Math.max(t, junction)
+            )
+          }
+        : {}),
+      startTime: junction
+    }
+  ])
+  return merged.length === 1 ? merged[0] : null
+}
+
+/**
  * Build a Go Mode itinerary that keeps the rider on their current bus to the
  * chosen alight stop, then continues with the onward plan. The bus leg is
  * synthesized from the trip schedule (geometry sliced between boarding and
@@ -8593,27 +8968,14 @@ export function buildOnboardItinerary(
   const stopTimes = trip.stopTimes || []
   const onward = best.itinerary
 
-  // Boarding stop: the bus's next stop, else the stop nearest the rider.
-  let boardIdx = 0
-  if (vehicle?.nextStopId) {
-    const i = stopTimes.findIndex(
-      (st: any) => st.stop?.id === vehicle.nextStopId
-    )
-    if (i >= 0) boardIdx = i
-  } else if (lastPosition) {
-    let bestDist = Infinity
-    stopTimes.forEach((st: any, i: number) => {
-      if (st.stop?.lat == null || st.stop?.lon == null) return
-      const d = haversineDistance(
-        [lastPosition.coords.latitude, lastPosition.coords.longitude],
-        [st.stop.lat, st.stop.lon]
-      )
-      if (d < bestDist) {
-        bestDist = d
-        boardIdx = i
-      }
-    })
-  }
+  // Boarding stop: the bus's next stop, else the stop nearest the rider. A
+  // sharp fix already past the feed's next stop overrules it (77.1: on
+  // 2026-12-09 a 52 s-old frame's James Circle, 228 m behind the rider).
+  let boardIdx = onboardBoardIndex(
+    trip,
+    vehicle?.nextStopId,
+    anchorFixOf(lastPosition)
+  )
 
   // Same id-then-name resolution liveStopArrival used to produce
   // best.busArrivalEpoch. When the two disagreed — a twin-feed stop id that
@@ -8639,6 +9001,15 @@ export function buildOnboardItinerary(
   // alightIdx === boardIdx with a 4.4 km roll-back of their own, with the same
   // provenance (no live vehicle, nearest-stop board) and the same absent
   // realtime departures. A guard here cannot tell them apart.
+  //
+  // 77.1 (2026-12-09): with a sharp fix it can, and the callers that choose
+  // the stop do — aboardLegEndsAtRider says when this roll-back would build a
+  // leg ending at or behind the rider, and the Confirm, its re-check and the
+  // aboard re-plan refuse that stop rather than build it. The board index
+  // above is already the rider's (a fix past the feed's next stop overrules
+  // it), so what still reaches here is the approach to the bus's very next
+  // stop — the case this roll-back was written for — or a caller without a
+  // fix.
   if (alightIdx <= boardIdx) {
     boardIdx = Math.max(0, alightIdx - 1)
   }
@@ -8851,9 +9222,13 @@ export function buildOnboardItinerary(
   // starting 11:46:50). `anchorGraftedTail` pulls the access legs back onto the
   // alight and leaves every timetable alone, so the slack reappears as the wait
   // at the stop that it always was.
+  const onwardLegs = onward.legs || []
+  const joined = joinRideAlreadyDue(busLeg, onwardLegs[0])
   const legs =
     anchorGraftedTail(
-      mergeAdjacentSameTripLegs([busLeg, ...(onward.legs || [])])
+      mergeAdjacentSameTripLegs(
+        joined ? [joined, ...onwardLegs.slice(1)] : [busLeg, ...onwardLegs]
+      )
     ) || []
   const transitLegCount = legs.filter((l: any) => l.transitLeg).length
 
@@ -8864,7 +9239,7 @@ export function buildOnboardItinerary(
   const tailEnd = Number(legs[legs.length - 1]?.endTime)
   const itineraryEnd = Math.max(
     Number.isFinite(tailEnd) ? tailEnd : Number(onward.endTime),
-    busLegEnd
+    joined ? Number(joined.endTime) : busLegEnd
   )
 
   // Repair here too, not only at beginGoMode. This return feeds the option
@@ -9143,12 +9518,24 @@ export function confirmOnboardAlightStop(
       resultAtMs: onboard?.resultAtMs ?? null,
       trip
     })
+    // 77.1: a get-off where the rider is standing, or just behind them inside
+    // the 50 m 'passed' line, is passed too — the trip built to it ends where
+    // it starts. Measured on the stop the built leg really ends at.
+    const underfoot =
+      measured.reason !== 'passed' &&
+      alightIsUnderOrBehindRider(
+        trip,
+        vehicle,
+        builtAlightStop(itinerary, trip?.id ?? null) ?? best,
+        lastPosition
+      )
     // A skipped stop outranks a stale list and loses to a passed alight stop
     // — 'passed' is the one that filters the chosen stop out of the answer.
-    const check: OnboardConfirmCheck =
-      opts.stopsChanged && measured.reason !== 'passed'
-        ? { ...measured, reason: 'stops' }
-        : measured
+    const check: OnboardConfirmCheck = underfoot
+      ? { ...measured, reason: 'passed' }
+      : opts.stopsChanged && measured.reason !== 'passed'
+      ? { ...measured, reason: 'stops' }
+      : measured
     if (!check.reason) {
       commitOnboardItinerary(dispatch, getState, trip, vehicle, itinerary)
       return
@@ -9247,14 +9634,23 @@ function recheckOnboardConfirm(input: {
     // the optimizer fell back to the old anchor).
     const behind =
       check.reason === 'passed' ? chosen?.alightStopId ?? chosen?.stopId : null
-    const pick = pickRecheckedAlight(
-      behind
-        ? (ranked || []).filter(
-            (o: any) => (o.alightStopId ?? o.stopId) !== behind
-          )
-        : ranked,
-      chosen
+    // 77.1: nor is the stop the rider is standing at — 2026-12-09's re-check
+    // took 98th & Humboldt, 5 m from the rider, as "the first stop ahead".
+    const here = getState().otp?.goMode?.tracking?.lastPosition || null
+    const ahead = (ranked || []).filter(
+      (o: any) =>
+        (!behind || (o.alightStopId ?? o.stopId) !== behind) &&
+        !alightIsUnderOrBehindRider(
+          trip,
+          anchored,
+          {
+            stopId: o.alightStopId ?? o.stopId,
+            stopName: o.alightStopName ?? o.stopName
+          },
+          here
+        )
     )
+    const pick = pickRecheckedAlight(ahead, chosen)
     if (!pick) {
       // A skipped stop (63.1) is the same: the rider's choice went through
       // it, so it is not theirs to start — the list again, without the stop.
@@ -9310,6 +9706,16 @@ function recheckOnboardConfirm(input: {
  * fresh; otherwise buildOnboardItinerary falls back to nearest-stop boarding —
  * acceptable. Shared by the aboard re-plan and the aboard faster-route offer's
  * check and Switch (56.1 B4), so the two splice the same bus the same way.
+ *
+ * A fresh record is not a current one (77.1): VEHICLE_RECORD_STALE_SEC is two
+ * minutes and a bus covers several stops in that. On 2026-12-09 both of the
+ * rider's "this is my bus" re-plans (12:14:24, 12:14:37) took a 47 s-old
+ * frame's next stop, 348 m behind the phone, and built a 546 leg the rider was
+ * already at the end of. The context still reports the feed as it stands; its
+ * consumers read it against the rider's fix — the optimizer's anchor
+ * (riderAnchorIndex), the builder's board stop (onboardBoardIndex) — and
+ * replanFromAboard refuses a stop the leg would end at or behind the rider
+ * (aboardLegEndsAtRider).
  */
 function aboardVehicleContext(state: any, riding: RidingState, tripId: string) {
   const match: any = state.otp?.goMode?.vehicleMatch?.match
@@ -9637,11 +10043,22 @@ export function replanFromAboard(
             )
           : null
       // A picked bus on another route can serve the plan's stop BEHIND the
-      // rider (51.1); only a stop still ahead is somewhere to get off.
+      // rider (51.1); only a stop still ahead is somewhere to get off. By the
+      // clock for a picked bus — and by the rider's own fix for any (77.1):
+      // a planned stop the rider is standing at, or past, is not one either.
       const plannedArrival =
-        riderPicked &&
         plannedArrivalAny &&
-        plannedArrivalAny.epoch <= getCurrentTime().getTime()
+        ((riderPicked &&
+          plannedArrivalAny.epoch <= getCurrentTime().getTime()) ||
+          alightIsUnderOrBehindRider(
+            trip,
+            vehicle,
+            {
+              stopId: plannedAlightStopId,
+              stopName: ridingLegForAlight?.to?.name ?? null
+            },
+            getState().otp?.goMode?.tracking?.lastPosition || null
+          ))
           ? null
           : plannedArrivalAny
       let best: any = null
@@ -9776,6 +10193,24 @@ export function replanFromAboard(
         dispatch(setRerouteResult(null))
         return
       }
+      // 77.1: never a splice whose bus leg ends at or behind the rider — the
+      // roll-back would build it and the tick would read it as done on its
+      // first pass (2026-12-09 12:14:24: "off at Fremont" with the phone
+      // already 34 m past Fremont, 100 %, "Board 539" five seconds later).
+      if (
+        alightIsUnderOrBehindRider(
+          trip,
+          vehicle,
+          {
+            stopId: best.alightStopId ?? best.stopId,
+            stopName: best.alightStopName ?? best.stopName ?? null
+          },
+          getState().otp?.goMode?.tracking?.lastPosition || null
+        )
+      ) {
+        dispatch(setRerouteResult(null))
+        return
+      }
 
       const spliced = buildOnboardItinerary(
         trip,
@@ -9841,6 +10276,19 @@ export function replanFromAboard(
         return
       }
 
+      // What this swap replaces, kept so it can be undone if the riding fact
+      // behind it turns out false (77.3). Read before beginGoMode, whose
+      // START_GO_MODE wipes liveLegTimes. Only the app's own boarded-earlier
+      // swap: a missed-bus plan is dead either way, and a bus the rider picked
+      // (51.1) is their word, not a guess to take back.
+      const preSwapLive =
+        options.reason === 'boarded-earlier' &&
+        !riderPicked &&
+        activeNow === itinerary &&
+        aboardLegIndex >= 0
+          ? getState().otp?.goMode?.liveLegTimes?.[aboardLegIndex] ?? null
+          : undefined
+
       dispatch(beginGoMode(spliced))
       // beginGoMode resets the vehicle match; re-lock the boarded bus.
       reconfirmBoardedVehicle(dispatch, vehicle)
@@ -9877,6 +10325,23 @@ export function replanFromAboard(
           vehicleId: riding.vehicleId ?? vehicle.vehicleId ?? null
         })
       )
+      if (preSwapLive !== undefined) {
+        dispatch(
+          setBoardedEarlierStash(
+            buildBoardedEarlierStash({
+              liveBoardEpochMs:
+                preSwapLive?.boardRealtime && preSwapLive.boardEpoch != null
+                  ? preSwapLive.boardEpoch
+                  : null,
+              nowMs: getCurrentTime().getTime(),
+              preSwap: itinerary,
+              preSwapBoardLegIndex: aboardLegIndex,
+              riding: getState().otp?.goMode?.riding ?? null,
+              swappedLegIndex: busLegIndex
+            })
+          )
+        )
+      }
 
       // Anchor the trip-overview times to the RIDDEN trip now. Live leg
       // times are otherwise refreshed only from position ticks
@@ -10896,8 +11361,19 @@ export function advanceToLeg(legIndex: number) {
     session.lastTransitionedLegIndex = legIndex
     dispatch(transitionLeg({ legIndex }))
 
-    // New leg = new upcoming boarding = a fresh auto-anchor decision.
-    session.manualDepartureLock = false
+    // New leg = new upcoming boarding = a fresh auto-anchor decision — unless
+    // the bus the rider picked is still the one ahead (82.1): the first tick of
+    // the picked plan itself makes this step when a walk comes before the ride.
+    if (
+      !session.riderPickedTripId ||
+      !tripIdsMatch(
+        nextBoardingTripId(legs, legIndex),
+        session.riderPickedTripId
+      )
+    ) {
+      session.riderPickedTripId = null
+      session.manualDepartureLock = false
+    }
     session.lastAutoAnchorMs = null
     // And a fresh departure baseline. The boardingKey carries the leg index so
     // this is belt-and-braces, but it keeps a finished boarding's figures from
@@ -10978,6 +11454,48 @@ function accessProgressOf(goMode: any, transitionedLegIndex: number) {
   return Number.isFinite(progress) ? progress : null
 }
 
+/**
+ * The riding fact as the leg transition reads it (backlog 77.2): which
+ * transit leg it names, whether that leg's bus is still matched to the rider,
+ * and whether the bus has gone past the leg's alight stop. Read once per tick
+ * from the tick's own `goMode` snapshot — before advanceToLeg can clear the
+ * fact — so BOTH gate calls in handlePositionUpdate see the same answer.
+ * `session.vehicleCompany` is last tick's company record, which is the newest
+ * judgement there is at that point of the tick.
+ */
+function ridingLegGateOf(goMode: any, legs: any[]) {
+  const riding = goMode?.riding ?? null
+  const ridingLegIndex = ridingTransitLegIndex(legs, riding)
+  // Buses the rider rode and has since left, by trip — a fact the tick
+  // cleared, an early alight, a recorded alight. Legs the trip has not
+  // reached can still be among them when the trip lagged behind the rider.
+  const riddenLegIndexes = [
+    session.clearedRiding?.tripId,
+    goMode?.earlyAlight?.tripId,
+    goMode?.alightedFrom?.tripId
+  ]
+    .filter((tripId): tripId is string => !!tripId)
+    .map((tripId) =>
+      legs.findIndex(
+        (l: any) => l?.transitLeg && tripIdsMatch(legTripId(l), tripId)
+      )
+    )
+    .filter((i) => i >= 0)
+  if (ridingLegIndex < 0) return { legs, riddenLegIndexes, ridingLegIndex }
+  const match = goMode?.vehicleMatch?.match ?? null
+  return {
+    legs,
+    riddenLegIndexes,
+    ridingLegIndex,
+    ridingVehicleMatched: ridingVehicleStillMatched({
+      company: session.vehicleCompany,
+      match,
+      riding
+    }),
+    ridingVehiclePassedAlight: vehiclePassedLegEnd(match, legs[ridingLegIndex])
+  }
+}
+
 export function handlePositionUpdate(position: GeolocationPosition) {
   return function (dispatch: any, getState: any) {
     // 75.1: a fix with no usable coordinates is not a position. Every source
@@ -10999,8 +11517,12 @@ export function handlePositionUpdate(position: GeolocationPosition) {
     lastFixAtMs = Date.now()
     nativeGpsRestartsSinceLastFix = 0
     // ...and for the live board timer, which stands aside while fixes flow.
-    // Not shared with lastFixAtMs: a watchdog restart resets that one.
-    session.lastPositionTickAt = Date.now()
+    // Not shared with lastFixAtMs: a watchdog restart resets that one. A
+    // held coarse fix (80.1, below) does not count: it is held before the
+    // tick's board poll, so the timer must keep the board moving through a
+    // run of them exactly as it does through silence.
+    const holdCoarseFix = isCoarseFix(position) && session.lastUsableFix != null
+    if (!holdCoarseFix) session.lastPositionTickAt = Date.now()
 
     const state = getState()
     const goMode = state.otp?.goMode
@@ -11048,6 +11570,33 @@ export function handlePositionUpdate(position: GeolocationPosition) {
       session.lastArrivedFixMs = position.timestamp
     }
 
+    // 80.1: a fix this coarse cannot overrule a usable one. It is stored —
+    // the blue dot draws its circle, and the readers with their own accuracy
+    // guard (replan origin, onboard confirm, auto-arm) judge it for
+    // themselves — but it cannot move the trip. Its radius is wider than
+    // every off-route, boarding and leg-end threshold, so the route match it
+    // would produce says nothing: on 2026-12-22 a 1129 m fix 226 m from the
+    // stop flipped a rider standing there to `deviated`, and a 1414 m fix
+    // 22 m from the Orange Line shape fired TRANSITION_LEG 4 min 44 s before
+    // boarding. So no match, no leg change, no riding decision, no progress,
+    // status or alerts, and no stale start-origin check; the trip holds what
+    // the last usable fix gave it.
+    //
+    // Only once there IS a usable fix to hold. Before the first one the tick
+    // runs as it always has, because the trip-start coarse fix already has
+    // its own handling: the missed-bus notice goes out on the clock at once
+    // and the re-plan waits for a usable origin or takes the planner's (51.3,
+    // replan-origin-accuracy-1013). A phone that never gets a fine fix
+    // (Precise Location off) therefore keeps today's behaviour rather than
+    // freezing.
+    if (holdCoarseFix) {
+      dispatch(updatePosition(position))
+      noteHeldCoarseFix(position)
+      return
+    }
+    const priorUsableFix = session.lastUsableFix
+    if (!isCoarseFix(position)) session.lastUsableFix = position
+
     // During the "I'm on the bus" onboard flow there is no active itinerary
     // yet; still record position so vehicle discovery and schedule anchoring
     // (alight-optimizer) can use the rider's location.
@@ -11076,8 +11625,13 @@ export function handlePositionUpdate(position: GeolocationPosition) {
     // The rider's OWN ground step since the last fix. `goMode` was read before
     // this tick's updatePosition dispatch, so tracking.lastPosition is still
     // the previous fix. Null on the first fix of a session, where there is no
-    // step to measure and the matcher is ungated anyway.
-    const previousFix = goMode.tracking?.lastPosition
+    // step to measure and the matcher is ungated anyway. When that previous
+    // fix was a held coarse one (80.1) the step is measured from the last
+    // usable fix instead — from the coarse fix, the first good fix after it
+    // would be credited with a kilometre-scale step nobody took.
+    const storedFix = goMode.tracking?.lastPosition
+    const previousFix =
+      priorUsableFix && isCoarseFix(storedFix) ? priorUsableFix : storedFix
     const movedSinceFixM =
       previousFix?.coords?.latitude == null ||
       previousFix?.coords?.longitude == null
@@ -11138,9 +11692,11 @@ export function handlePositionUpdate(position: GeolocationPosition) {
     // nothing shut, it only declines to act early. `advanceToLeg` below then
     // sees an accepted match, unchanged.
     const transitionedLegIndex = session.lastTransitionedLegIndex ?? 0
+    const ridingLegGate = ridingLegGateOf(goMode, itinerary.legs)
     if (
       routeMatch.legIndex > transitionedLegIndex &&
       !shouldTransitionToNextLeg(routeMatch, transitionedLegIndex, {
+        ...ridingLegGate,
         // Last tick's stored match, and only while it still speaks about the
         // leg the trip has actually reached: that is the access-leg progress
         // the arrival term judges. Read from the tick's own `goMode`
@@ -11328,6 +11884,7 @@ export function handlePositionUpdate(position: GeolocationPosition) {
     if (
       !alreadyArrived &&
       shouldTransitionToNextLeg(routeMatch, previousLegIndex, {
+        ...ridingLegGate,
         accessLegProgress: accessProgressOf(goMode, previousLegIndex),
         boardEpoch: goMode.liveLegTimes?.[routeMatch.legIndex]?.boardEpoch,
         isRiding: riding?.legIndex === routeMatch.legIndex,
@@ -11478,6 +12035,10 @@ export function handlePositionUpdate(position: GeolocationPosition) {
               vehicleId: goMode.earlyAlight.vehicleId
             }
           : null,
+        // With no fact held the record follows the matched vehicle, so it is
+        // the time-aligned verdict on the bus a first establishment would
+        // name (77.2(b)).
+        establishCompany: session.vehicleCompany,
         fixAccuracyM: position.coords.accuracy ?? null,
         heldByVehicle,
         matchedLeg,
@@ -12176,7 +12737,9 @@ export function handlePositionUpdate(position: GeolocationPosition) {
           : null,
       etaSeconds: Number.isFinite(alightEpochMs)
         ? (alightEpochMs - currentTime.getTime()) / 1000
-        : null
+        : null,
+      // As this tick's riding decision left it (77.3).
+      riding: !!getState().otp?.goMode?.riding
     }
 
     // Deviation is judged on the smaller of this tick's and last tick's matched
@@ -12200,6 +12763,22 @@ export function handlePositionUpdate(position: GeolocationPosition) {
       dispatch(clearReroute())
       reRouteStatus = 'idle'
     }
+
+    // Undoing a wrong boarding (77.3): the riding fact a boarded-earlier swap
+    // was built on is gone and the matcher is still on the leg that swap put
+    // the rider on. Decided here, before the notification pass, for the reason
+    // the quiet re-plan below is: the tick that fixes the plan must not also
+    // push "Off route" about the plan it is replacing — nor read the swapped
+    // plan's leg as a missed bus. Acted on at the head of the re-plan chain.
+    const goModeForUndo = getState().otp?.goMode
+    const falseBoardUndo = falseBoardUndoDue({
+      arrived: goModeForUndo?.arrivedAt != null,
+      currentLegIndex: progress.currentLegIndex,
+      progress,
+      reRouteStatus,
+      riding: goModeForUndo?.riding ?? null,
+      stash: goModeForUndo?.boardedEarlierStash ?? null
+    })
 
     // ORDER MATTERS: this is decided BEFORE the notification pass, not after.
     //
@@ -12265,7 +12844,7 @@ export function handlePositionUpdate(position: GeolocationPosition) {
         geometryChangedAtMs: session.geometryChangedAtMs,
         handledAtMs: session.deviationHandledAtMs,
         nowMs: currentTime.getTime(),
-        replanImminent: quietReplanImminent,
+        replanImminent: quietReplanImminent || falseBoardUndo,
         // Still told — the rider asked for that — but at medium (47.1, Q1 "C").
         ridingHeldByVehicle: session.ridingHeldByVehicle
       },
@@ -12410,23 +12989,27 @@ export function handlePositionUpdate(position: GeolocationPosition) {
     // next departure" plus an auto-applied re-plan followed 22 ms later, with
     // the riding fact landing on the next tick.
     const goModeNow = getState().otp?.goMode
-    const missedCtx = classifyMissedBus({
-      boardVehicle: boardVehicleInfo,
-      // ...and the boarding the rider has already made, which a cleared
-      // `riding` no longer says (75.3).
-      clearedRiding: session.clearedRiding,
-      currentLegIndex: boardSearchLegIndex,
-      departureOverrideMs: departureOverride,
-      legs: itinerary.legs,
-      liveLegTimes: goMode.liveLegTimes || {},
-      nowMs: currentTime.getTime(),
-      progressOnCurrentLeg:
-        progress.currentLegIndex === boardSearchLegIndex ? progress : null,
-      riderPosition: currentPosition,
-      riderSpeedMps: position.coords.speed ?? null,
-      riding: goModeNow?.riding ?? null,
-      vehicleConfidence: goModeNow?.vehicleMatch?.match?.confidence
-    })
+    // Not on the tick that undoes a wrong boarding (77.3): the leg it would
+    // judge is the swapped plan's, a trip the rider was never on.
+    const missedCtx = falseBoardUndo
+      ? null
+      : classifyMissedBus({
+          boardVehicle: boardVehicleInfo,
+          // ...and the boarding the rider has already made, which a cleared
+          // `riding` no longer says (75.3).
+          clearedRiding: session.clearedRiding,
+          currentLegIndex: boardSearchLegIndex,
+          departureOverrideMs: departureOverride,
+          legs: itinerary.legs,
+          liveLegTimes: goMode.liveLegTimes || {},
+          nowMs: currentTime.getTime(),
+          progressOnCurrentLeg:
+            progress.currentLegIndex === boardSearchLegIndex ? progress : null,
+          riderPosition: currentPosition,
+          riderSpeedMps: position.coords.speed ?? null,
+          riding: goModeNow?.riding ?? null,
+          vehicleConfidence: goModeNow?.vehicleMatch?.match?.confidence
+        })
     // Carried to the next tick's progress for the current-leg card's hold.
     // The card may only give up a departure it is already showing on evidence,
     // and this is the app's one definition of "gone" — reused, not re-derived.
@@ -12730,7 +13313,10 @@ export function handlePositionUpdate(position: GeolocationPosition) {
       }
     )
     session.missedBusRerouteAttempt = recovery.next
-    if (recovery.replan && missedCtx) {
+    if (falseBoardUndo) {
+      // Undoing a wrong boarding (77.3) — see undoFalseBoarding.
+      dispatch(undoFalseBoarding())
+    } else if (recovery.replan && missedCtx) {
       // Never reached while the rider is aboard: classifyMissedBus returns null
       // outright when the sticky riding fact is set (notification-service,
       // "Aboard already?"), so a missed-bus re-plan can only ever run for a
@@ -12869,6 +13455,7 @@ export function handlePositionUpdate(position: GeolocationPosition) {
             plannedTripIds: (itinerary.legs || []).map(
               (l: any) => l?.trip?.gtfsId ?? l?.tripId ?? null
             ),
+            ridingBoardedAtMs: riding.boardedAt ?? null,
             ridingLeg: ridingLeg as Leg,
             ridingTripId: riding.tripId,
             vehicleMatchState: goMode.vehicleMatch,
@@ -14401,15 +14988,17 @@ function applyReplaySwap(swap: RecordedSwap) {
     )
     // Start Trip says `newTrip` (Auto goes off with the old trip, 65.2); a
     // departure pick re-targets the plan the rider is already on and keeps
-    // the anchor off their bus afterwards, as retargetPlanToDeparture does.
+    // the anchor off their bus, as retargetPlanToDeparture does.
     const departurePick = swap.cause === 'departure-pick'
     await dispatch(
       beginGoMode(swap.itinerary, {
         newTrip: swap.newTrip || undefined,
-        originUnchanged: departurePick || undefined
+        originUnchanged: departurePick || undefined,
+        riderPick: departurePick
+          ? { tripId: nextBoardingOnSwap(swap.itinerary, goMode) }
+          : undefined
       })
     )
-    if (departurePick) session.manualDepartureLock = true
   }
 }
 

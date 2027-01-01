@@ -1,7 +1,11 @@
 import FakeTimers from '@sinonjs/fake-timers'
 
 import '../../test-utils/mock-window-url'
-import { endGoMode, handlePositionUpdate } from '../../../lib/actions/go-mode'
+import {
+  advanceToLeg,
+  endGoMode,
+  handlePositionUpdate
+} from '../../../lib/actions/go-mode'
 import { hasArrivedAtDestination } from '../../../lib/util/go-mode/progress-calculator'
 import fixture from '../../../lib/util/go-mode/replay/fixtures/slices/ride-1020-0907-arrival-slice.json'
 import goMode from '../../../lib/reducers/go-mode'
@@ -106,6 +110,11 @@ describe('bike finish 86 m out (12.17 covers 67.4, 2026-10-20 10:10 ride)', () =
       toFake: ['Date', 'setTimeout', 'clearTimeout']
     })
     store = makeStore()
+    // The slice joins the ride on its closing bike leg: by 15:09:30 the rider
+    // had ridden the 94 and the Gold Line and the trip was on leg 2. Say so,
+    // as the ride's own TRANSITION_LEGs did — since 77.2 the gate no longer
+    // steps over the two bus legs on the rider's position alone.
+    store.run(advanceToLeg(2))
   })
 
   afterEach(() => {

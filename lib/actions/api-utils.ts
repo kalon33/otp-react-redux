@@ -1,7 +1,4 @@
-import {
-  LegacyTransportMode,
-  SIMPLIFICATIONS
-} from '../util/plan-combinations'
+import { LegacyTransportMode, SIMPLIFICATIONS } from '../util/plan-combinations'
 
 export const countFlexModes = (modes: LegacyTransportMode[]): number =>
   modes.filter((m) => m.mode === 'FLEX').length
@@ -71,9 +68,9 @@ const STREET_ONLY_CLASSES = ['WALK', 'PERSONAL', 'CAR']
  * ([TRANSIT] and [TRANSIT, PERSONAL]) and the bike-only one is not — so with
  * the concurrency bound at 2 the common search waits on nothing.
  */
-export function combinationHasTransit<T extends { modes?: LegacyTransportMode[] }>(
-  combo: T
-): boolean {
+export function combinationHasTransit<
+  T extends { modes?: LegacyTransportMode[] }
+>(combo: T): boolean {
   const modes = combo?.modes
   if (!Array.isArray(modes) || modes.length === 0) return true
   return !modes.every(
@@ -232,23 +229,31 @@ export const WIDENED_SEARCH_WINDOW_SECONDS = 14400
  *    search on purpose and counts its own itineraries.
  *  - `currentWindow >= widenedWindow`: a config that already asks for 14400 or
  *    more has nothing to widen.
+ *  - `arriveByMs` / `nowMs`: an arrive-by search reaches BACK from its time, so
+ *    widening adds only the hours before (arrive-by - currentWindow). When that
+ *    is already past, everything the wider question could add has left and the
+ *    list hides it anyway (backlog 79.1).
  */
 export function shouldWidenThinSearch({
+  arriveByMs,
   currentWindow,
   goModeActive,
   hadError,
   isActiveSearch,
   minTransit = THIN_TRANSIT_ITINERARY_COUNT,
+  nowMs,
   routingType,
   transitCount,
   updateSearchInReducer,
   widenedWindow = WIDENED_SEARCH_WINDOW_SECONDS
 }: {
+  arriveByMs?: number | null
   currentWindow?: string | number | null
   goModeActive?: boolean
   hadError?: boolean
   isActiveSearch?: boolean
   minTransit?: number
+  nowMs?: number
   routingType?: string | null
   transitCount: number
   updateSearchInReducer?: boolean
@@ -261,8 +266,14 @@ export function shouldWidenThinSearch({
   if (routingType && routingType !== 'ITINERARY') return false
   if (transitCount >= minTransit) return false
   const windowSeconds = searchWindowSeconds(currentWindow)
+  if (typeof windowSeconds === 'number' && windowSeconds >= widenedWindow) {
+    return false
+  }
   if (
-    typeof windowSeconds === 'number' && windowSeconds >= widenedWindow
+    typeof arriveByMs === 'number' &&
+    typeof windowSeconds === 'number' &&
+    typeof nowMs === 'number' &&
+    arriveByMs - windowSeconds * 1000 <= nowMs
   ) {
     return false
   }
@@ -281,14 +292,13 @@ export function searchWindowSeconds(
   if (typeof window !== 'string' || window.length === 0) return null
   const bare = /^(-?\d+(\.\d+)?)s?$/i.exec(window.trim())
   if (bare) return Number(bare[1])
-  const iso = /^-?PT(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?$/i.exec(
-    window.trim()
-  )
+  const iso =
+    /^-?PT(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?$/i.exec(
+      window.trim()
+    )
   if (!iso) return null
   return (
-    (Number(iso[1] || 0)) * 3600 +
-    (Number(iso[2] || 0)) * 60 +
-    Number(iso[3] || 0)
+    Number(iso[1] || 0) * 3600 + Number(iso[2] || 0) * 60 + Number(iso[3] || 0)
   )
 }
 
@@ -307,7 +317,11 @@ export function searchWindowSeconds(
  * (`feedback_no_forced_route_changes`).
  */
 export function pickWidenTarget<
-  T extends { capBearing?: boolean; index: number; modes?: LegacyTransportMode[] }
+  T extends {
+    capBearing?: boolean
+    index: number
+    modes?: LegacyTransportMode[]
+  }
 >(
   plans: T[],
   responses: Array<PlanResponseLike | null | undefined> | null | undefined
@@ -550,13 +564,17 @@ export function toBannedRoutesArray(
  * a preferred route are moved to the front, order otherwise preserved. The
  * preference rides on the query as `preferred.routes` (one id or several).
  */
-export function preferRoutesInPlace<T extends { legs?: { route?: { id?: string } }[] }>(
+export function preferRoutesInPlace<
+  T extends { legs?: { route?: { id?: string } }[] }
+>(
   itineraries: T[],
   preferredRoutes: string | string[] | undefined | null
 ): T[] {
   const keep = new Set(
-    (Array.isArray(preferredRoutes) ? preferredRoutes : [preferredRoutes])
-      ?.filter(Boolean) || []
+    (Array.isArray(preferredRoutes)
+      ? preferredRoutes
+      : [preferredRoutes]
+    )?.filter(Boolean) || []
   )
   if (keep.size === 0 || !Array.isArray(itineraries)) return itineraries
   const hasRoute = (itin: T) =>

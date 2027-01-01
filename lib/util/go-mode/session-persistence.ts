@@ -8,6 +8,7 @@ import { getItem, isPersisted, removeItem, storeItem } from '../safe-storage'
 import { hasNextSegment } from '../multi-stop'
 
 import type { AutoState } from './auto-switch'
+import type { BoardedEarlierStash } from './false-board-undo'
 import type { DepartureOverrideSource } from './types'
 import type { NearDestination } from './arrival-dwell'
 
@@ -123,6 +124,9 @@ export interface GoModeSession {
   // Whether the rider had stepped out to the planner (ReturnToTripBanner
   // showing) — restored so a reload doesn't force the Go Mode screen back.
   backgrounded?: boolean
+  // What the last boarded-earlier swap replaced (77.3): the undo needs it if
+  // the page reloads before the riding fact behind the swap is dropped.
+  boardedEarlierStash?: BoardedEarlierStash | null
   // The debug-log session id this trip has been recording under. Saved so a
   // re-mount can carry on writing under the SAME id instead of minting a new
   // one: ride-watch keys its per-trip state and its two-page budget on the
@@ -178,6 +182,13 @@ export interface GoModeSession {
   // this null would re-fire "leave in 10 min" from the first-evaluation rule
   // the moment it landed inside the window again.
   returnCountdown?: ReturnCountdownState | null
+  /**
+   * The run the rider picked by hand for the boarding ahead (82.1). Not
+   * recoverable from the override above: installing the picked bus's plan nulls
+   * that. Trip-session state like the transition guard, handed across the same
+   * way, and written only while there is a pick.
+   */
+  riderPickedTripId?: string | null
   // Sticky "rider is aboard this vehicle" fact — kept across reloads so a
   // mid-ride refresh never re-asks which bus the rider is on.
   riding: any | null
@@ -298,7 +309,10 @@ export function saveGoModeSession(
   // session that `actions/go-mode.ts` owns, and importing that here would
   // point the dependency the wrong way round. main.js reads it and hands it
   // across on the same subscriber tick as the id.
-  lastTransitionedLegIndex?: number | null
+  lastTransitionedLegIndex?: number | null,
+  // And for the rider's departure pick (82.1). Here null is an answer — the
+  // pick is over — and only a caller that says nothing keeps the loaded one.
+  riderPickedTripId?: string | null
 ): void {
   if (!goMode?.isActive || !goMode.activeItinerary) return
   // Never save a trip that could not be resumed (75.11): a reload would come
@@ -317,6 +331,10 @@ export function saveGoModeSession(
   // nothing to offer must not erase what a previous save recorded.
   const savedTransitionedLegIndex =
     lastTransitionedLegIndex ?? lastLoaded?.lastTransitionedLegIndex ?? null
+  const savedRiderPick =
+    riderPickedTripId === undefined
+      ? lastLoaded?.riderPickedTripId
+      : riderPickedTripId
 
   const session: GoModeSession = {
     activeItinerary: goMode.activeItinerary,
@@ -325,6 +343,10 @@ export function saveGoModeSession(
     arrivedDelay: goMode.arrivedDelay ?? null,
     auto: goMode.auto?.on ? goMode.auto : null,
     backgrounded: !!goMode.ui?.backgrounded,
+    // Only while there is one: every other trip's session is the bytes it was.
+    ...(goMode.boardedEarlierStash
+      ? { boardedEarlierStash: goMode.boardedEarlierStash }
+      : {}),
     debugSessionId: savedDebugSessionId,
     departureOverride: goMode.departureOverride ?? null,
     departureOverrideSource: goMode.departureOverrideSource ?? null,
@@ -340,6 +362,7 @@ export function saveGoModeSession(
     ),
     originalFrom: goMode.originalFrom ?? null,
     returnCountdown: goMode.returnCountdown ?? null,
+    ...(savedRiderPick ? { riderPickedTripId: savedRiderPick } : {}),
     riding: goMode.riding ?? null,
     roundTrip: goMode.roundTrip ?? null,
     sentNotifications:
@@ -530,6 +553,11 @@ export function resumedTransitionedLegIndex(): number | null {
   return typeof index === 'number' && Number.isInteger(index) && index >= 0
     ? index
     : null
+}
+
+/** The run the rider had picked by hand on the RESTORED trip (82.1), or null. */
+export function resumedRiderPickedTripId(): string | null {
+  return lastLoaded?.riderPickedTripId || null
 }
 
 /** Drop the saved trip (explicit exit or completion) so it never resurrects. */

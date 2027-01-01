@@ -11,6 +11,8 @@ import styled from 'styled-components'
 import * as narriativeActions from '../../actions/narrative'
 import { AppReduxState } from '../../util/state-types'
 import { boxShadowCss } from '../form/batch-styled'
+import { catchableFromMinute } from '../../util/arrive-by-catchable'
+import { ComponentContext } from '../../util/contexts'
 import { doMergeItineraries } from '../narrative/narrative-itineraries'
 import {
   getActiveItinerary,
@@ -32,6 +34,12 @@ type ItinWithGeometry = Itinerary & {
 type Props = {
   from: Location
   itins: Itinerary[]
+  /**
+   * Arrive-by for today (79.1): trips leaving before this minute have already
+   * left and are not offered on the map, the same as in the results list.
+   * Null for any other search.
+   */
+  nowMinute?: number | null
   setActiveItinerary: ({ index }: { index: number | null | undefined }) => void
   setVisibleItinerary: ({ index }: { index: number | null | undefined }) => void
   to: Location
@@ -149,15 +157,23 @@ function getUniquePoint(
 
 const ItinerarySummaryOverlay = ({
   itins,
+  nowMinute,
   setActiveItinerary: setActive,
   setVisibleItinerary: setVisible,
   visible,
   visibleItinerary
 }: Props) => {
   if (!itins || !visible) return <></>
+  // Filtered after the indices are given, so a tap still picks the right one.
   const indexedItins: ItinWithGeometry[] = addTrueIndex(
     itins.filter((i) => !!i).map(addItinLineString)
+  ).filter(
+    (itin) =>
+      nowMinute === null ||
+      nowMinute === undefined ||
+      itin.startTime >= nowMinute
   )
+  if (!indexedItins.length) return <></>
   const mergedItins: ItinWithGeometry[] =
     doMergeItineraries(indexedItins).mergedItineraries
 
@@ -240,9 +256,15 @@ const mapStateToProps = (state: AppReduxState) => {
   const query = activeSearch ? activeSearch?.query : state.otp.currentQuery
   const { from, to } = query
 
+  // Arrive-by for today: see Props.nowMinute.
+  const nowMinute = activeSearch
+    ? catchableFromMinute(query, config.homeTimezone, Date.now())
+    : null
+
   return {
     from,
     itins,
+    nowMinute,
     to,
     visible: activeItinerary === undefined || activeItinerary === null,
     visibleItinerary

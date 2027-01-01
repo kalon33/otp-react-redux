@@ -45,6 +45,13 @@ const CHROME =
 const FROM = { lat: 44.9205, lon: -93.276, name: 'Test origin' }
 const TO = { lat: 44.9778, lon: -93.2707, name: 'Downtown Minneapolis' }
 
+// Optional: force the route the walk->bus itinerary must ride (e.g. 11, the long
+// ~21-min leg that fails when the exit fix is chosen by a % of the leg, 81.1).
+const FORCE_ROUTE = process.env.VERIFY_ALIGHT_ROUTE || ''
+// The last exit fix sits this far (along the shape) before the exit stop, so
+// the 200 m proximity trigger is exercised the same on a 3 km and a 12 km leg.
+const EXIT_METRES = 100
+
 const ALIGHT_TYPES = ['APPROACH_STOP', 'ARRIVING_STOP']
 
 // Exit code for "the thing under test could not be exercised, and that is not a
@@ -128,7 +135,17 @@ async function main() {
   // and parking at the very end of the FINAL leg would trip the arrival
   // short-circuit, which quiesces notifications and would make this pass for
   // the wrong reason.
+  await page.evaluate(
+    (forceRoute, exitMetres) => {
+      window.__alightForceRoute = forceRoute
+      window.__alightExitMetres = exitMetres
+    },
+    FORCE_ROUTE,
+    EXIT_METRES
+  )
   const chosen = await page.evaluate(async () => {
+    const forceRoute = window.__alightForceRoute
+    const exitMetres = window.__alightExitMetres
     // eslint-disable-next-line import/no-absolute-path
     const pm = await import('/lib/util/go-mode/position-matching.js')
     const searches = window.store.getState().otp.searches || {}
@@ -138,6 +155,9 @@ async function main() {
     const ok = itins.filter((it) => {
       const legs = it.legs || []
       return (
+        (!forceRoute ||
+          String(legs[1]?.routeShortName || legs[1]?.routeLongName) ===
+            String(forceRoute)) &&
         legs[0]?.mode === 'WALK' &&
         legs[1]?.transitLeg &&
         legs.length > 2 &&
@@ -205,6 +225,16 @@ async function main() {
       return { lat: poly[i][0], lon: poly[i][1] }
     }
 
+    // Fraction of the leg at the last shape vertex that is still at least
+    // `metres` (along the shape) short of the exit stop.
+    const atMetresFromEnd = (metres) => {
+      const total = cum[cum.length - 1]
+      let i = cum.length - 1
+      while (i > 0 && cum[i] > total - metres) i--
+      // epsilon: `at` takes the first vertex at/past the fraction
+      return Math.max(0.36, cum[i] / total - 1e-9)
+    }
+
     // The rider RIDES: a path of fixes along the bus's own shape, rather than
     // a teleport to a point kilometres along it. The route matcher's jump
     // budget (position-matching.ts:478-558) licenses a projection by the
@@ -227,11 +257,16 @@ async function main() {
       boardEpoch: Number(busLeg.startTime),
       boardStop: busLeg.from?.name,
       busRoute: busLeg.routeShortName || busLeg.routeLongName,
+      exitStopPos: {
+        lat: poly[poly.length - 1][0],
+        lon: poly[poly.length - 1][1]
+      },
+
       legIndex,
       // Board at the stop and ride to a third of the way along, then ride the
       // rest of the way to the door.
       midRide: path(0, 0.35, 8),
-      nearExit: path(0.35, 0.97, 8),
+      nearExit: path(0.35, atMetresFromEnd(exitMetres), 8),
       rideMinutes: Math.round(
         (Number(busLeg.endTime) - Number(busLeg.startTime)) / 60000
       ),
@@ -239,6 +274,9 @@ async function main() {
       waitAt: { lat: walkPoly[w][0], lon: walkPoly[w][1] }
     }
   })
+  if (!chosen && FORCE_ROUTE) {
+    skip(`no walk→bus itinerary on route ${FORCE_ROUTE} in the live search`)
+  }
   if (!chosen) throw new Error('no walk→bus itinerary with a leg after the bus')
   console.log(
     `[setup] ${chosen.busRoute} (leg ${chosen.legIndex}), ${chosen.rideMinutes} min ride, ` +
@@ -386,11 +424,24 @@ async function main() {
   mid.alightAlerts.forEach((n) => console.log(`  ${n.type}: ${n.message}`))
 
   const exit = await runAt(chosen.nearExit, chosen.nearExit.length, aboard)
+  const lastFix = chosen.nearExit[chosen.nearExit.length - 1]
+  const toRad = (d) => (d * Math.PI) / 180
+  const dLat = toRad(chosen.exitStopPos.lat - lastFix.lat)
+  const dLon = toRad(chosen.exitStopPos.lon - lastFix.lon)
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lastFix.lat)) *
+      Math.cos(toRad(chosen.exitStopPos.lat)) *
+      Math.sin(dLon / 2) ** 2
+  const exitDistance = Math.round(
+    2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(h)))
+  )
   console.log(
     `[at exit] leg ${exit.legIndex} at ${(
       (exit.legProgress ?? 0) * 100
     ).toFixed(0)}%: ${exit.alightAlerts.length} alight alert(s)` +
-      ` (transit=${exit.onTransitLeg}, exit stop "${exit.exitStop}")`
+      ` (transit=${exit.onTransitLeg}, exit stop "${exit.exitStop}"), ` +
+      `route ${chosen.busRoute}, distance to exit stop ${exitDistance} m`
   )
   exit.alightAlerts.forEach((n) => console.log(`  ${n.type}: ${n.message}`))
 

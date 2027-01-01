@@ -1,11 +1,21 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import '../../test-utils/mock-window-matchMedia'
 import '../../test-utils/mock-window-url'
-import { createIntl } from 'react-intl'
+import { act } from 'react-dom/test-utils'
+import { applyMiddleware, combineReducers, createStore } from 'redux'
+import { ClassicLegIcon, ClassicModeIcon } from '@opentripplanner/icons'
+import { connectRouter, routerMiddleware } from 'connected-react-router'
+import { createHashHistory } from 'history'
+import { createIntl, IntlProvider } from 'react-intl'
+import { MemoryRouter } from 'react-router'
+import { mount } from 'enzyme'
+import { Provider } from 'react-redux'
 import { readFileSync } from 'fs'
 import path from 'path'
 
 import qs from 'qs'
+import React from 'react'
+import thunk from 'redux-thunk'
 import yaml from 'js-yaml'
 
 import {
@@ -13,18 +23,25 @@ import {
   findItineraryIndexByKey,
   itineraryIdentityKey
 } from '../../../lib/util/itinerary'
+import { ComponentContext } from '../../../lib/util/contexts'
 import {
-  doMergeItineraries,
-  resolveUrlItineraryIndex
-} from '../../../lib/components/narrative/narrative-itineraries'
-import { MetroItinerary } from '../../../lib/components/narrative/metro/metro-itinerary'
-import { mockWithProvider } from '../../test-utils/mock-data/store'
+  getMockInitialState,
+  mockWithProvider
+} from '../../test-utils/mock-data/store'
 import { setActiveItinerary } from '../../../lib/actions/narrative'
+import ConnectedMetroItinerary, {
+  MetroItinerary
+} from '../../../lib/components/narrative/metro/metro-itinerary'
+import createOtpReducer from '../../../lib/reducers/create-otp-reducer'
 import DepartureTimesList, {
   LATE_DEPARTURE_CONFIRM_MINUTES,
   minutesAfterRowDeparture,
   rowDepartureTime
 } from '../../../lib/components/narrative/metro/departure-times-list'
+import NarrativeItineraries, {
+  doMergeItineraries,
+  resolveUrlItineraryIndex
+} from '../../../lib/components/narrative/narrative-itineraries'
 import responses from '../../test-utils/mock-data/0921-0912-search-responses.json'
 import started from '../../test-utils/mock-data/0921-0902-started-itineraries.json'
 
@@ -478,5 +495,223 @@ describe('backlog 23.5 > the URL carries the trips, not just the position', () =
     expect(query.ui_activeItinerary).toBeUndefined()
     expect(query.ui_activeItineraryKey).toBeUndefined()
     expect(query.ui_itineraryView).toBeUndefined()
+  })
+})
+
+/**
+ * Backlog 82.2 (a), cycle 42 — 2026-12-30, rider 17:42:59: "Buttons change
+ * when you press on them. Should never happen". The card hid the chip of the
+ * departure it was on, so a tap made that chip vanish and the previous one
+ * reappear in the same spot. Now every chip keeps its slot; times already
+ * gone when the card opens are left out (Q1 = A), and one that leaves while
+ * it is open turns grey in place.
+ */
+describe('82.2 > the departure buttons never move under the finger', () => {
+  const MIN = 60000
+  const T0 = +itin30.startTime
+  const SEARCH_ID = 'chips-82-2'
+  /** The ridden trip, `minutes` later, as a run of its own. */
+  const later = (minutes: number): any => ({
+    ...itin30,
+    endTime: +itin30.endTime + minutes * MIN,
+    legs: itin30.legs.map((leg: any) => ({
+      ...leg,
+      endTime: +leg.endTime + minutes * MIN,
+      intermediateStops: leg.intermediateStops || [],
+      startTime: +leg.startTime + minutes * MIN,
+      steps: leg.steps || [],
+      ...(leg.trip ? { trip: { ...leg.trip, gtfsId: `1:run-${minutes}` } } : {})
+    })),
+    startTime: T0 + minutes * MIN
+  })
+  const departures = () => [0, 16, 31, 46].map(later)
+
+  let realNow: () => number
+  beforeEach(() => {
+    realNow = Date.now
+    jest.useFakeTimers()
+  })
+  afterEach(() => {
+    Date.now = realNow
+    jest.useRealTimers()
+    window.history.replaceState(null, '', '/')
+  })
+
+  /** The results screen's list, opened on departure `open`, on a live store. */
+  function openCard(open: number, departArrive = 'NOW') {
+    window.history.replaceState(null, '', `/#/?ui_activeItinerary=${open}`)
+    const history = createHashHistory()
+    const initial = getMockInitialState()
+    const base = initial.otp
+    base.config.homeTimezone = 'America/Chicago'
+    base.config.itinerary = {
+      ...base.config.itinerary,
+      mergeByRouteSignature: true,
+      mergeItineraries: true
+    }
+    base.currentQuery.date = '2026-09-21'
+    base.currentQuery.departArrive = departArrive
+    base.currentQuery.from = { lat: 44.8, lon: -93.3, name: 'Home' }
+    base.currentQuery.to = { lat: 44.9, lon: -93.2, name: 'Work' }
+    const otpReducer = createOtpReducer({})
+    let otp = otpReducer(base, {
+      payload: { activeItinerary: null, pending: 1, searchId: SEARCH_ID },
+      type: 'ROUTING_REQUEST'
+    })
+    otp = otpReducer(otp, {
+      payload: {
+        index: 0,
+        response: {
+          plan: { itineraries: departures() },
+          requestId: SEARCH_ID
+        },
+        searchId: SEARCH_ID
+      },
+      type: 'ROUTING_RESPONSE'
+    })
+    otp.searches[SEARCH_ID].activeItinerary = open
+    const store = createStore(
+      combineReducers({
+        otp: otpReducer,
+        router: connectRouter(history),
+        user: (state = initial.user) => state
+      }) as any,
+      { otp, user: initial.user } as any,
+      applyMiddleware(thunk, routerMiddleware(history))
+    )
+    const wrapper = mount(
+      <IntlProvider defaultLocale="en-US" locale="en-US" messages={messages}>
+        <Provider store={store}>
+          <MemoryRouter>
+            <ComponentContext.Provider
+              value={
+                {
+                  ItineraryBody: ConnectedMetroItinerary,
+                  LegIcon: ClassicLegIcon,
+                  ModeIcon: ClassicModeIcon
+                } as any
+              }
+            >
+              <NarrativeItineraries />
+            </ComponentContext.Provider>
+          </MemoryRouter>
+        </Provider>
+      </IntlProvider>
+    )
+    const buttons = () => {
+      wrapper.update()
+      return wrapper.find('.other-departures button.timeInfo').hostNodes()
+    }
+    const labels = () => buttons().map((b) => b.prop('title'))
+    const tap = (i: number) =>
+      act(() => {
+        buttons().at(i).simulate('click')
+      })
+    const activeIndex = () =>
+      (store.getState() as any).otp.searches[SEARCH_ID].activeItinerary
+    const open_ = (index: number) =>
+      act(() => {
+        store.dispatch(setActiveItinerary({ index }) as any)
+      })
+    const tick = (ms: number) => {
+      Date.now = () => ms
+      act(() => {
+        jest.advanceTimersByTime(15000)
+      })
+    }
+    return { activeIndex, buttons, labels, open: open_, tap, tick }
+  }
+
+  const pressed = (card: any) =>
+    card.buttons().map((b: any) => b.prop('aria-pressed'))
+  const past = (card: any) =>
+    card
+      .buttons()
+      .map((b: any) => String(b.prop('className')).split(' ').includes('past'))
+
+  it('keeps every time in its slot when one is tapped', () => {
+    Date.now = () => T0 - 5 * MIN
+    const card = openCard(0)
+    const before = card.labels()
+    expect(before).toHaveLength(4)
+    card.tap(2)
+    expect(card.activeIndex()).toBe(2)
+    expect(card.labels()).toEqual(before)
+    expect(pressed(card)).toEqual([false, false, true, false])
+    card.tap(1)
+    expect(card.labels()).toEqual(before)
+    expect(pressed(card)).toEqual([false, true, false, false])
+  })
+
+  it('does not hide the time the card is on', () => {
+    Date.now = () => T0 - 5 * MIN
+    const card = openCard(1)
+    const chip = card.buttons().at(1)
+    expect(chip.prop('className')).toContain('active')
+    expect(window.getComputedStyle(chip.getDOMNode()).display).not.toBe('none')
+  })
+
+  it('leaves out a time already gone when the card opens', () => {
+    Date.now = () => T0 + 5 * MIN
+    const card = openCard(2)
+    expect(card.labels()).toHaveLength(3)
+    expect(past(card)).toEqual([false, false, false])
+    expect(pressed(card)).toEqual([false, true, false])
+  })
+
+  it('greys a time that leaves while the card is open, removes it on reopen', () => {
+    Date.now = () => T0 - 5 * MIN
+    const card = openCard(2)
+    const before = card.labels()
+    card.tick(T0 + 5 * MIN)
+    expect(card.labels()).toEqual(before)
+    expect(past(card)).toEqual([true, false, false, false])
+    // A tap after it left still moves nothing.
+    card.tap(3)
+    expect(card.labels()).toEqual(before)
+    card.open(-1)
+    card.open(3)
+    expect(card.labels()).toEqual(before.slice(1))
+  })
+
+  it('keeps a gone time the card was opened on, after tapping another', () => {
+    Date.now = () => T0 + 5 * MIN
+    const card = openCard(0)
+    const before = card.labels()
+    expect(before).toHaveLength(4)
+    expect(past(card)).toEqual([true, false, false, false])
+    card.tap(2)
+    expect(card.labels()).toEqual(before)
+  })
+
+  it('greys nothing and hides nothing on a search for another day', () => {
+    Date.now = () => T0 + 26 * 60 * MIN
+    const card = openCard(1)
+    expect(card.labels()).toHaveLength(4)
+    expect(past(card)).toEqual([false, false, false, false])
+  })
+
+  it('does nothing when the selected time is tapped', () => {
+    const { setActiveItinerary, wrapper } = render(riddenRow())
+    times(wrapper).at(0).simulate('click')
+    expect(setActiveItinerary).not.toHaveBeenCalled()
+  })
+
+  it('highlights the same-minute time when the card is on an unlisted twin', () => {
+    const row = riddenRow()
+    const { wrapper } = render({ ...row, index: 999 })
+    expect(times(wrapper).at(0).prop('aria-pressed')).toBe(true)
+    expect(times(wrapper).at(1).prop('aria-pressed')).toBe(false)
+  })
+
+  it('never lets a hover turn a time button near-black', () => {
+    const css = readFileSync(
+      path.join(
+        __dirname,
+        '../../../lib/components/narrative/default/itinerary.css'
+      ),
+      'utf8'
+    )
+    expect(css).not.toContain('#090909')
   })
 })
