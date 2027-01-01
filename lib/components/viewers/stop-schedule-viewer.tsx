@@ -341,7 +341,10 @@ const mapStateToProps = (state: AppReduxState) => {
   const stopLookup = transitIndex.stops
   const stopId = ui.viewedStop.stopId
   const stopData = stopLookup[stopId]
-  const now = new Date()
+  // Date.now (not the engine's own clock) so a mocked test time — the repo's
+  // setDefaultTestTime — is honored here too; the calendar used to roll over
+  // with the real wall clock every January 1st and stale the snapshot.
+  const now = new Date(Date.now())
   const thisYear = now.getFullYear()
   const { end, start } = serviceTimeRange
   // If start is not provided, default to the first day of the current calendar year in the user's timezone.
