@@ -20,6 +20,11 @@ import {
 } from './attribute-utils'
 import RouteBlock from './route-block'
 
+/** A transit leg whose boarding stop carries the GTFS platformCode. */
+type BoardingPlatformLeg = Leg & {
+  from?: { stop?: { platformCode?: string } }
+}
+
 const Routes = styled.div<{ enableDot?: boolean }>`
   align-items: center;
   display: flex;
@@ -75,7 +80,13 @@ const InvisibleHeader = styled(InvisibleA11yLabel)`
 type Props = {
   // TODO: create and reuse type for LegIcon.
   /** Optional override; callers that don't pass it get the context's LegIcon. */
-  LegIcon?: ({ height, leg }: { height: number; leg: Leg }) => React.ReactElement
+  LegIcon?: ({
+    height,
+    leg
+  }: {
+    height: number
+    leg: Leg
+  }) => React.ReactElement
   /** Lets a caller restyle the chain (styled(MetroItineraryRoutes)). */
   className?: string
   enableDot?: boolean
@@ -141,16 +152,32 @@ const MetroItineraryRoutes = ({
 
           const needsReservation =
             coreUtils.itinerary.isReservationRequired(leg)
+          // The boarding track (voie/quai) of a transit leg, stated right in
+          // the list when the feed carries one — the detail's place rows have
+          // it too (components.PlacePlatform.track).
+          const platform = leg.transitLeg
+            ? (leg as BoardingPlatformLeg)?.from?.stop?.platformCode
+            : undefined
           return (
             <ChainItem className="route-chain-item" key={index}>
               <RouteBlock
                 aria-hidden
                 footer={
-                  showLegDurations && (
-                    <FormattedDuration
-                      duration={leg.duration}
-                      includeSeconds={false}
-                    />
+                  (showLegDurations || platform) && (
+                    <>
+                      {showLegDurations && (
+                        <FormattedDuration
+                          duration={leg.duration}
+                          includeSeconds={false}
+                        />
+                      )}
+                      {platform && (
+                        <FormattedMessage
+                          id="components.PlacePlatform.track"
+                          values={{ platform }}
+                        />
+                      )}
+                    </>
                   )
                 }
                 hideLongName

@@ -1016,8 +1016,11 @@ components:
     delete: Delete
     deleteConfirm: "Tap again to delete"
     header: Planned trips
+    historyCount: "{count} this week"
     historyEmpty: No planning in the last {days} days.
     historyHeader: "History (last {days} days)"
+    historyShowAll: "Show all ({count})"
+    historyShowLess: Show less
     nameLabel: Trip name
     namePlaceholder: "e.g. Dentist Thursday"
     nothingToSave: Nothing planned to save yet.
@@ -1027,6 +1030,7 @@ components:
     retentionLabel: Keep history
     save: Save
     savedAs: Saved as {name}.
+    savedCount: '{count} saved'
     saveOpen: Save this trip…
     use: Use
   PointPopup:

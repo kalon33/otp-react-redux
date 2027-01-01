@@ -112,6 +112,37 @@ const RetentionSelect = styled.select`
   min-height: 34px;
 `
 
+/** The collapsed one-line header: the panel must never again push the
+ * results below the fold — everything but this row hides until asked. */
+const HeaderButton = styled.button`
+  align-items: center;
+  background: none;
+  border: none;
+  color: #555;
+  display: flex;
+  font-size: 13px;
+  font-weight: 600;
+  gap: 6px;
+  margin: 8px 0 2px;
+  padding: 4px 0;
+  text-align: left;
+  width: 100%;
+`
+
+const Caret = styled.span<{ open?: boolean }>`
+  display: inline-block;
+  transform: rotate(${(p) => (p.open ? 90 : 0)}deg);
+  transition: transform 150ms ease;
+`
+
+const CountChip = styled.span`
+  background: #eee;
+  border-radius: 9px;
+  color: #555;
+  font-weight: 600;
+  padding: 0 6px;
+`
+
 function querySummary(
   query: PlannedTripQuery,
   intl: ReturnType<typeof useIntl>
@@ -317,6 +348,47 @@ function PlannedTripRow({
   )
 }
 
+/** The one-line toggle: collapsed it is all the panel ever shows. */
+function PanelHeader({
+  historyCount,
+  onToggle,
+  open,
+  tripsCount
+}: {
+  historyCount: number
+  onToggle: () => void
+  open: boolean
+  tripsCount: number
+}): JSX.Element {
+  return (
+    <HeaderButton
+      aria-expanded={open}
+      className="planned-trips-toggle"
+      onClick={onToggle}
+      type="button"
+    >
+      <Caret open={open}>▸</Caret>
+      <FormattedMessage id="components.PlannedTrips.header" />
+      {tripsCount > 0 && (
+        <CountChip>
+          <FormattedMessage
+            id="components.PlannedTrips.savedCount"
+            values={{ count: tripsCount }}
+          />
+        </CountChip>
+      )}
+      {historyCount > 0 && (
+        <CountChip>
+          <FormattedMessage
+            id="components.PlannedTrips.historyCount"
+            values={{ count: historyCount }}
+          />
+        </CountChip>
+      )}
+    </HeaderButton>
+  )
+}
+
 /**
  * The planned-trips panel: save the last planned trip under a name, the
  * saved trips, and the history of the last `retention days` (configurable).
@@ -333,6 +405,11 @@ function PlannedTripsPanel({
   setUrlSearch: (params: Record<string, unknown>) => void
 }): JSX.Element {
   const intl = useIntl()
+  // Collapsed by default: the form screen is tight, and the results list
+  // must stay reachable (rider report: the expanded panel pushed it below
+  // the fold, and the desktop panel does not scroll).
+  const [open, setOpen] = useState(false)
+  const [showAllHistory, setShowAllHistory] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
   const [retentionDays, setRetentionDays] = useState(() =>
     getHistoryRetentionDays()
@@ -343,6 +420,7 @@ function PlannedTripsPanel({
   // or a retention change is picked up on the next render.
   const trips = loadPlannedTrips()
   const history = loadPlannedTripHistory()
+  const shownHistory = showAllHistory ? history : history.slice(0, 3)
 
   const onResume = useCallback(
     (query: PlannedTripQuery) => {
@@ -365,11 +443,30 @@ function PlannedTripsPanel({
     [reload, routingQuery, setQueryParam, setUrlSearch]
   )
 
+  if (!open) {
+    return (
+      <Section
+        className="planned-trips planned-trips-collapsed"
+        key={reloadKey}
+      >
+        <PanelHeader
+          historyCount={history.length}
+          onToggle={() => setOpen(true)}
+          open={false}
+          tripsCount={trips.length}
+        />
+      </Section>
+    )
+  }
+
   return (
     <Section className="planned-trips" key={reloadKey}>
-      <SectionLabel>
-        <FormattedMessage id="components.PlannedTrips.header" />
-      </SectionLabel>
+      <PanelHeader
+        historyCount={history.length}
+        onToggle={() => setOpen(false)}
+        open
+        tripsCount={trips.length}
+      />
       <SavePlannedTripForm onSaved={reload} />
       {trips.length > 0 && (
         <List className="planned-trip-list">
@@ -418,25 +515,48 @@ function PlannedTripsPanel({
           <FormattedMessage id="components.PlannedTrips.historyEmpty" />
         </Note>
       ) : (
-        <List className="planned-trip-history">
-          {history.map((entry) => (
-            <Item key={entry.id} className="planned-trip-history-item">
-              <ItemName
-                className="planned-trip-history-use"
-                onClick={() => onResume(entry.query)}
-                type="button"
-              >
-                {querySummary(entry.query, intl)}
-              </ItemName>
-              <ItemDetail>
-                {intl.formatDate(entry.timestamp, {
-                  dateStyle: 'medium',
-                  timeStyle: 'short'
-                })}
-              </ItemDetail>
-            </Item>
-          ))}
-        </List>
+        <>
+          <List className="planned-trip-history">
+            {shownHistory.map((entry) => (
+              <Item key={entry.id} className="planned-trip-history-item">
+                <ItemName
+                  className="planned-trip-history-use"
+                  onClick={() => onResume(entry.query)}
+                  type="button"
+                >
+                  {querySummary(entry.query, intl)}
+                </ItemName>
+                <ItemDetail>
+                  {intl.formatDate(entry.timestamp, {
+                    dateStyle: 'medium',
+                    timeStyle: 'short'
+                  })}
+                </ItemDetail>
+              </Item>
+            ))}
+          </List>
+          {history.length > shownHistory.length && (
+            <PanelSecondaryButton
+              className="planned-trip-history-more"
+              onClick={() => setShowAllHistory(true)}
+              type="button"
+            >
+              <FormattedMessage
+                id="components.PlannedTrips.historyShowAll"
+                values={{ count: history.length }}
+              />
+            </PanelSecondaryButton>
+          )}
+          {showAllHistory && history.length > 3 && (
+            <PanelSecondaryButton
+              className="planned-trip-history-less"
+              onClick={() => setShowAllHistory(false)}
+              type="button"
+            >
+              <FormattedMessage id="components.PlannedTrips.historyShowLess" />
+            </PanelSecondaryButton>
+          )}
+        </>
       )}
     </Section>
   )
