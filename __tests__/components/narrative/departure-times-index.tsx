@@ -526,12 +526,17 @@ describe('82.2 > the departure buttons never move under the finger', () => {
   })
   const departures = () => [0, 16, 31, 46].map(later)
 
+  /** Mounted results lists, unmounted before the jsdom document goes away:
+   * a timetable fetch's async error dispatch must find no component to update
+   * after teardown, or React throws inside the worker and kills it. */
+  const mounted: any[] = []
   let realNow: () => number
   beforeEach(() => {
     realNow = Date.now
     jest.useFakeTimers()
   })
   afterEach(() => {
+    mounted.splice(0).forEach((wrapper) => wrapper.unmount())
     Date.now = realNow
     jest.useRealTimers()
     window.history.replaceState(null, '', '/')
@@ -619,6 +624,7 @@ describe('82.2 > the departure buttons never move under the finger', () => {
         jest.advanceTimersByTime(15000)
       })
     }
+    mounted.push(wrapper)
     return { activeIndex, buttons, labels, open: open_, tap, tick }
   }
 
