@@ -6,6 +6,7 @@ import React, { useContext } from 'react'
 import styled from 'styled-components'
 
 import { AppReduxState } from '../../../util/state-types'
+import { boardingPlatformOf } from '../../../util/leg-platform'
 import { ComponentContext } from '../../../util/contexts'
 import { getFormattedMode } from '../../../util/i18n'
 import FlexDecoration from '../../util/flex-decoration'
@@ -13,6 +14,7 @@ import FormattedDuration, {
   formatDuration
 } from '../../util/formatted-duration'
 import InvisibleA11yLabel from '../../util/invisible-a11y-label'
+import type { BoardPlatforms } from '../../../util/leg-platform'
 
 import {
   getItineraryRoutes,
@@ -98,6 +100,7 @@ type Props = {
 }
 
 const MetroItineraryRoutes = ({
+  boardPlatforms,
   className,
   enableDot,
   expanded,
@@ -105,7 +108,7 @@ const MetroItineraryRoutes = ({
   LegIcon: LegIconProp,
   showAllWalkLegs,
   showLegDurations
-}: Props): JSX.Element => {
+}: Props & { boardPlatforms?: BoardPlatforms }): JSX.Element => {
   const intl = useIntl()
   // @ts-expect-error No type on ComponentContext
   const { LegIcon: ContextLegIcon } = useContext(ComponentContext)
@@ -155,8 +158,9 @@ const MetroItineraryRoutes = ({
           // The boarding track (voie/quai) of a transit leg, stated right in
           // the list when the feed carries one — the detail's place rows have
           // it too (components.PlacePlatform.track).
+          // The realtime voie ltw resolved wins over the GTFS platformCode.
           const platform = leg.transitLeg
-            ? (leg as BoardingPlatformLeg)?.from?.stop?.platformCode
+            ? boardingPlatformOf(boardPlatforms, leg as BoardingPlatformLeg)
             : undefined
           return (
             <ChainItem className="route-chain-item" key={index}>
@@ -200,6 +204,10 @@ const MetroItineraryRoutes = ({
 }
 
 const mapStateToProps = (state: AppReduxState) => ({
+  boardPlatforms:
+    state.otp.activeSearchId != null
+      ? state.otp.searches?.[state.otp.activeSearchId]?.boardPlatforms?.byLeg
+      : undefined,
   enableDot: !state.otp.config.itinerary?.disableMetroSeperatorDot,
   showAllWalkLegs: state.otp.config.itinerary?.showAllWalkLegs
 })
