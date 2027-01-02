@@ -1056,6 +1056,18 @@ components:
     nothingToSave: Rien à enregistrer pour l'instant.
     replace: Remplacer
     replaceAsk: "Remplacer {name} ?"
+    reminderAdd: "Me rappeler…"
+    reminderBody: "Partez pour \"{name}\" — départ dans {minutes} min (à {time, time, short})."
+    reminderChange: Rappel
+    reminderChip: "⏰ {minutes} min avant"
+    reminderChoice: "{minutes} min avant"
+    reminderLabel: Me prévenir avant de partir
+    reminderMinutesLabel: Minutes avant le départ
+    reminderNote: >-
+      La notification arrive tant que cette webapp reste ouverte (même en
+      arrière-plan). Si l'app est entièrement fermée, aucun rappel ne peut
+      vous atteindre.
+    reminderOff: Pas de rappel
     retentionChoice: "{days} jours"
     retentionLabel: Conserver l'historique
     save: Enregistrer

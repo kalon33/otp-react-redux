@@ -1,5 +1,7 @@
 import { getItem, storeItem } from './safe-storage'
 
+import { cleanReminderMinutes } from './trip-reminder'
+
 /**
  * Planned trips (cycle 30): the rider plans a trip in advance — future
  * date/time, places, modes, preferences — names it, and brings it back with
@@ -51,6 +53,12 @@ export interface PlannedTrip {
   /** What the rider called it: "Dentist Thursday". Unique, ignoring case. */
   name: string
   query: PlannedTripQuery
+  /**
+   * Reminder lead in minutes (0 = no reminder): the scheduler fires a
+   * notification this long before the saved departure time. Cleaned by
+   * cleanReminderMinutes (util/trip-reminder), never trusted from storage.
+   */
+  reminderMinutes: number
   /** Epoch ms of the save. */
   savedAt: number
 }
@@ -112,7 +120,13 @@ function parsePlannedTrip(raw: any): PlannedTrip | null {
     typeof raw.savedAt === 'number' && Number.isFinite(raw.savedAt)
       ? raw.savedAt
       : 0
-  return { id, name, query: raw.query, savedAt }
+  return {
+    id,
+    name,
+    query: raw.query,
+    reminderMinutes: cleanReminderMinutes(raw.reminderMinutes),
+    savedAt
+  }
 }
 
 /**
@@ -177,7 +191,8 @@ export function newPlannedTripId(): string {
 export function savePlannedTrip(
   name: string,
   query: unknown,
-  replace = false
+  replace = false,
+  reminderMinutes = 0
 ): PlannedTripWrite {
   const clean = cleanTripName(name)
   if (!clean) return { error: 'noName', ok: false }
@@ -195,6 +210,7 @@ export function savePlannedTrip(
             ...trip,
             name: clean,
             query: query as PlannedTripQuery,
+            reminderMinutes: cleanReminderMinutes(reminderMinutes),
             savedAt: Date.now()
           }
         : trip
@@ -209,6 +225,7 @@ export function savePlannedTrip(
         id: newPlannedTripId(),
         name: clean,
         query: query as PlannedTripQuery,
+        reminderMinutes: cleanReminderMinutes(reminderMinutes),
         savedAt: Date.now()
       }
     ]
@@ -216,6 +233,23 @@ export function savePlannedTrip(
   persistPlannedTrips(next)
   const trip = findTripByName(next, clean)!
   return { ok: true, replaced: !!existing, trip, trips: next }
+}
+
+/**
+ * Set the reminder lead of the trip with this id (0 disables). The saved
+ * query is untouched — the reminder rides along, it does not re-plan.
+ */
+export function setTripReminderMinutes(
+  id: string,
+  minutes: number
+): PlannedTrip[] {
+  const next = loadPlannedTrips().map((trip) =>
+    trip.id === id
+      ? { ...trip, reminderMinutes: cleanReminderMinutes(minutes) }
+      : trip
+  )
+  persistPlannedTrips(next)
+  return next
 }
 
 /**

@@ -14,6 +14,7 @@ import {
   recordPlannedTripInHistory,
   savePlannedTrip,
   setHistoryRetentionDays,
+  setTripReminderMinutes,
   storeLastPlannedSearch
 } from '../../lib/util/planned-trips'
 
@@ -112,6 +113,27 @@ describe('lib > util > planned-trips (cycle 30)', () => {
       const trips = loadPlannedTrips()
       deletePlannedTrip(trips[0].id)
       expect(loadPlannedTrips()).toEqual([])
+    })
+
+    it('carries and cleans the reminder lead, and updates it in place', () => {
+      const saved = savePlannedTrip('Dentist', QUERY, false, 5)
+      expect(saved.ok && saved.trip.reminderMinutes).toBe(5)
+      expect(loadPlannedTrips()[0].reminderMinutes).toBe(5)
+
+      // A degenerate stored lead reads back as "no reminder", not as NaN.
+      window.localStorage.setItem(
+        'otp.plannedTrips',
+        JSON.stringify([
+          { ...loadPlannedTrips()[0], reminderMinutes: 'garbage' }
+        ])
+      )
+      expect(loadPlannedTrips()[0].reminderMinutes).toBe(0)
+
+      const id = loadPlannedTrips()[0].id
+      setTripReminderMinutes(id, 15)
+      expect(loadPlannedTrips()[0].reminderMinutes).toBe(15)
+      setTripReminderMinutes(id, 0)
+      expect(loadPlannedTrips()[0].reminderMinutes).toBe(0)
     })
   })
 

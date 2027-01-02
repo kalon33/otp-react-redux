@@ -1,10 +1,14 @@
-import { FormattedMessage, useIntl } from 'react-intl'
 import { connect } from 'react-redux'
+import { FormattedMessage, useIntl } from 'react-intl'
 import React, { useCallback, useEffect, useState } from 'react'
 import styled from 'styled-components'
 
 import * as apiActions from '../../actions/api'
 import * as formActions from '../../actions/form'
+import {
+  DEFAULT_REMINDER_MINUTES,
+  REMINDER_CHOICES_MINUTES
+} from '../../util/trip-reminder'
 import {
   deletePlannedTrip,
   getHistoryRetentionDays,
@@ -15,16 +19,17 @@ import {
   PlannedTripQuery,
   RETENTION_CHOICES_DAYS,
   savePlannedTrip,
-  setHistoryRetentionDays
+  setHistoryRetentionDays,
+  setTripReminderMinutes
 } from '../../util/planned-trips'
 
-import { summarizeQuery } from './user-settings-i18n'
 import {
   HelperText,
   PanelPrimaryButton,
   PanelSecondaryButton,
   PanelTextInput
 } from './styled'
+import { summarizeQuery } from './user-settings-i18n'
 
 /**
  * Planned trips (cycle 30): save the trip the rider just planned under a
@@ -112,6 +117,27 @@ const RetentionSelect = styled.select`
   min-height: 34px;
 `
 
+const ReminderToggle = styled.label`
+  align-items: center;
+  color: #555;
+  display: flex;
+  font-size: 13px;
+  gap: 6px;
+`
+
+const ReminderSelect = styled.select`
+  min-height: 34px;
+`
+
+const ReminderChip = styled.span`
+  background: #e8f0fe;
+  border-radius: 9px;
+  color: #1a73e8;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 1px 6px;
+`
+
 /** The collapsed one-line header: the panel must never again push the
  * results below the fold — everything but this row hides until asked. */
 const HeaderButton = styled.button`
@@ -165,16 +191,47 @@ function SavePlannedTripForm({
   const [name, setName] = useState('')
   const [replaceName, setReplaceName] = useState<string | null>(null)
   const [message, setMessage] = useState<JSX.Element | null>(null)
+  const [remind, setRemind] = useState(false)
+  const [reminderMinutes, setReminderMinutes] = useState(
+    DEFAULT_REMINDER_MINUTES
+  )
 
   const reset = useCallback(() => {
     setEditing(false)
     setReplaceName(null)
     setName('')
+    setRemind(false)
+    setReminderMinutes(DEFAULT_REMINDER_MINUTES)
+  }, [])
+
+  // The reminder needs the browser's notification permission: ask when the
+  // rider asks for a reminder (save form), not on page load — an unexplained
+  // popup at launch is refused on sight. A refusal is not fatal: the trip is
+  // still saved, and the scheduler stays silent until the permission is
+  // granted (the toggle can be re-tapped, which re-asks).
+  const requestReminderPermission = useCallback(async () => {
+    if (typeof Notification === 'undefined') return
+    if (Notification.permission === 'denied') return
+    if (Notification.permission !== 'granted') {
+      try {
+        await Notification.requestPermission()
+      } catch {
+        // Safari's callback form, or a dismissed prompt: the scheduler
+        // checks the permission again before every firing anyway.
+      }
+    }
   }, [])
 
   const save = useCallback(
     (replace: boolean) => {
-      const result = savePlannedTrip(name, loadLastPlannedSearch(), replace)
+      const minutes = remind ? reminderMinutes : 0
+      if (minutes > 0) requestReminderPermission()
+      const result = savePlannedTrip(
+        name,
+        loadLastPlannedSearch(),
+        replace,
+        minutes
+      )
       if (result.ok) {
         reset()
         onSaved()
@@ -197,7 +254,7 @@ function SavePlannedTripForm({
         )
       }
     },
-    [name, onSaved, reset]
+    [name, onSaved, remind, reminderMinutes, requestReminderPermission, reset]
   )
 
   if (!editing) {
@@ -279,6 +336,39 @@ function SavePlannedTripForm({
           <FormattedMessage id="common.forms.cancel" />
         </PanelSecondaryButton>
       </InlineRow>
+      <InlineRow className="planned-trip-reminder-row">
+        <ReminderToggle>
+          <input
+            checked={remind}
+            onChange={(e) => setRemind(e.target.checked)}
+            type="checkbox"
+          />
+          <FormattedMessage id="components.PlannedTrips.reminderLabel" />
+        </ReminderToggle>
+        {remind && (
+          <ReminderSelect
+            aria-label={intl.formatMessage({
+              id: 'components.PlannedTrips.reminderMinutesLabel'
+            })}
+            onChange={(e) => setReminderMinutes(Number(e.target.value))}
+            value={reminderMinutes}
+          >
+            {REMINDER_CHOICES_MINUTES.map((minutes) => (
+              <option key={minutes} value={minutes}>
+                {intl.formatMessage(
+                  { id: 'components.PlannedTrips.reminderChoice' },
+                  { minutes }
+                )}
+              </option>
+            ))}
+          </ReminderSelect>
+        )}
+      </InlineRow>
+      {remind && (
+        <Note className="planned-trip-reminder-note">
+          <FormattedMessage id="components.PlannedTrips.reminderNote" />
+        </Note>
+      )}
     </form>
   )
 }
@@ -295,6 +385,7 @@ function PlannedTripRow({
 }): JSX.Element {
   const intl = useIntl()
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [editReminder, setEditReminder] = useState(false)
 
   // "Tap again to delete" lapses on its own: a stray tap minutes later must
   // not delete anything.
@@ -315,6 +406,14 @@ function PlannedTripRow({
       </ItemName>
       <ItemDetail className="planned-trip-item-detail">
         {querySummary(trip.query, intl)}
+        {trip.reminderMinutes > 0 && (
+          <ReminderChip className="planned-trip-reminder-chip">
+            <FormattedMessage
+              id="components.PlannedTrips.reminderChip"
+              values={{ minutes: trip.reminderMinutes }}
+            />
+          </ReminderChip>
+        )}
       </ItemDetail>
       <ItemActions>
         <PanelSecondaryButton
@@ -323,6 +422,17 @@ function PlannedTripRow({
           type="button"
         >
           <FormattedMessage id="components.PlannedTrips.use" />
+        </PanelSecondaryButton>
+        <PanelSecondaryButton
+          className="planned-trip-reminder-edit"
+          onClick={() => setEditReminder((v) => !v)}
+          type="button"
+        >
+          {trip.reminderMinutes > 0 ? (
+            <FormattedMessage id="components.PlannedTrips.reminderChange" />
+          ) : (
+            <FormattedMessage id="components.PlannedTrips.reminderAdd" />
+          )}
         </PanelSecondaryButton>
         <DangerButton
           className="planned-trip-delete"
@@ -343,6 +453,34 @@ function PlannedTripRow({
             <FormattedMessage id="components.PlannedTrips.delete" />
           )}
         </DangerButton>
+        {editReminder && (
+          <InlineRow className="planned-trip-reminder-edit-row">
+            <ReminderSelect
+              aria-label={intl.formatMessage({
+                id: 'components.PlannedTrips.reminderMinutesLabel'
+              })}
+              onChange={(e) => {
+                setTripReminderMinutes(trip.id, Number(e.target.value))
+                setEditReminder(false)
+              }}
+              value={trip.reminderMinutes}
+            >
+              <option value={0}>
+                {intl.formatMessage({
+                  id: 'components.PlannedTrips.reminderOff'
+                })}
+              </option>
+              {REMINDER_CHOICES_MINUTES.map((minutes) => (
+                <option key={minutes} value={minutes}>
+                  {intl.formatMessage(
+                    { id: 'components.PlannedTrips.reminderChoice' },
+                    { minutes }
+                  )}
+                </option>
+              ))}
+            </ReminderSelect>
+          </InlineRow>
+        )}
       </ItemActions>
     </Item>
   )
@@ -429,10 +567,10 @@ function PlannedTripsPanel({
       // like the recent-searches restore path; `modes` is derived by
       // routingQuery from them, so it is not spread into the query params.
       const { modeButtons, modeSettings, modes, ...rest } = query as {
+        [key: string]: unknown
         modeButtons?: string
         modeSettings?: unknown
         modes?: unknown
-        [key: string]: unknown
       }
       setQueryParam(rest)
       if (modeButtons) setUrlSearch({ modeButtons })
@@ -518,7 +656,7 @@ function PlannedTripsPanel({
         <>
           <List className="planned-trip-history">
             {shownHistory.map((entry) => (
-              <Item key={entry.id} className="planned-trip-history-item">
+              <Item className="planned-trip-history-item" key={entry.id}>
                 <ItemName
                   className="planned-trip-history-use"
                   onClick={() => onResume(entry.query)}

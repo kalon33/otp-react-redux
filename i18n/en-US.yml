@@ -1028,6 +1028,17 @@ components:
     nothingToSave: Nothing planned to save yet.
     replace: Replace
     replaceAsk: Replace {name}?
+    reminderAdd: "Remind me…"
+    reminderBody: "Leave for \"{name}\" — departure in {minutes} min (at {time, time, short})."
+    reminderChange: Reminder
+    reminderChip: "⏰ {minutes} min before"
+    reminderChoice: "{minutes} min before"
+    reminderLabel: Notify me before leaving
+    reminderMinutesLabel: Minutes before departure
+    reminderNote: >-
+      The notification fires while this webapp stays open (even in the
+      background). If the app is fully closed, no reminder can reach you.
+    reminderOff: No reminder
     retentionChoice: "{days} days"
     retentionLabel: Keep history
     save: Save

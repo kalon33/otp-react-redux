@@ -49,6 +49,7 @@ import DateTimeModal, {
 } from './date-time-modal'
 import PlannedTripsPanel from './planned-trips'
 import RoundTripSettings from './round-trip-settings'
+import TripReminderScheduler from './trip-reminder-scheduler'
 
 // TYPESCRIPT TODO: better types
 type Props = {
@@ -216,6 +217,7 @@ function BatchSettings({
           </TnButton>
         </MobileActions>
         <PlannedTripsPanel />
+        <TripReminderScheduler />
       </MobileSettingsColumn>
     )
   }
@@ -264,6 +266,7 @@ function BatchSettings({
         </PlanTripButton>
       </ModeSelectorContainer>
       <PlannedTripsPanel />
+      <TripReminderScheduler />
     </MainSettingsRow>
   )
 }
