@@ -613,16 +613,19 @@ export function planConstraintVariables(
   // ride, not a place the rider is going.
   // Each with the rider's minimum stay there (backlog 58.3).
   //
-  // planConnection note: query-gen wraps EVERY via entry as {visit: v}, so
-  // the entries here are the visit bodies themselves (coordinate/label/
-  // minimumWaitTime, or stopLocationIds for a pass-through stop).
+  // The wire shape is the server's PlanViaLocationInput, introspected on
+  // the production instance 2027-01-02: {passThrough, visit} — nothing else.
+  // The visit bodies (coordinate/label/minimumWaitTime) ride inside `visit`;
+  // a pass-through stop rides inside `passThrough`. Sending the visit body
+  // bare was a routing error ("'coordinate' is not defined for input object
+  // type 'PlanViaLocationInput'"), reported 2027-01-02.
   const via: unknown[] = viaVisitLocations(
     queryStops(query),
     queryStopStays(query)
-  ).map((v) => v.visit)
+  )
   const stopIds = query?.viaStop?.ids?.filter(Boolean)
   if (stopIds?.length) {
-    via.push({ stopLocationIds: stopIds })
+    via.push({ passThrough: { stopLocationIds: stopIds } })
   }
   if (via.length) out.via = via
   return out

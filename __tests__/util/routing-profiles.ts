@@ -280,15 +280,15 @@ describe('routing-profiles', () => {
       })
     })
 
-    it('turns a chosen stop into a stopLocationIds via visit', () => {
-      // query-gen wraps every via entry as {visit: v} for planConnection, so
-      // the entries here are the visit bodies themselves.
+    it('turns a chosen stop into a stopLocationIds passThrough', () => {
+      // The wire shape is the server's PlanViaLocationInput: a pass-through
+      // stop rides inside its `passThrough` wrapper.
       expect(
         planConstraintVariables({
           viaStop: { ids: ['1:56796', '1:16871'], name: 'Lake & Chicago' }
         })
       ).toEqual({
-        via: [{ stopLocationIds: ['1:56796', '1:16871'] }]
+        via: [{ passThrough: { stopLocationIds: ['1:56796', '1:16871'] } }]
       })
     })
 
@@ -299,7 +299,7 @@ describe('routing-profiles', () => {
       const out = planConstraintVariables({
         viaStop: { ids: ['1:56796', '1:16871'], name: 'Lake & Chicago' }
       }) as any
-      expect(out.via[0].stopLocationIds).toHaveLength(2)
+      expect(out.via[0].passThrough.stopLocationIds).toHaveLength(2)
     })
 
     it('sends no via for a stop entry with no ids', () => {
@@ -317,7 +317,7 @@ describe('routing-profiles', () => {
         })
       ).toEqual({
         maxTransfers: 0,
-        via: [{ stopLocationIds: ['1:56796'] }]
+        via: [{ passThrough: { stopLocationIds: ['1:56796'] } }]
       })
     })
   })

@@ -253,11 +253,9 @@ describe('actions > apiV2 > routingQuery with the rider’s stops (43.1)', () =>
     )
     expect(transit.length).toBeGreaterThanOrEqual(2)
     transit.forEach((v) => {
-      // planConnection: query-gen wraps every via entry as {visit: v}, so the
-      // wire carries the visit bodies themselves.
-      expect(v.via).toEqual(
-        viaVisitLocations([PERENNIAL]).map((entry: any) => entry.visit)
-      )
+      // The wire carries PlanViaLocationInput entries — the visit body
+      // rides inside its `visit` wrapper.
+      expect(v.via).toEqual(viaVisitLocations([PERENNIAL]))
       // The raw otp-ui array is bookkeeping, never a plan() argument.
       expect(v.intermediatePlaces).toBeUndefined()
     })
@@ -462,9 +460,7 @@ describe('actions > apiV2 > routingQuery with the rider’s stops (43.1)', () =>
       const wt = walkTransitSent()
       // The refused via plan, then one plan per segment.
       expect(wt).toHaveLength(3)
-      expect(wt[0].via).toEqual(
-        viaVisitLocations([PERENNIAL]).map((entry: any) => entry.visit)
-      )
+      expect(wt[0].via).toEqual(viaVisitLocations([PERENNIAL]))
       expect(wt.slice(1).every((v) => (v.via || []).length === 0)).toBe(true)
       expect(wt.slice(1).every((v) => v.numItineraries === 1)).toBe(true)
       expect(wt.slice(1).map((v) => [v.fromPlace, v.toPlace])).toEqual([
@@ -580,9 +576,7 @@ describe('actions > apiV2 > routingQuery with the rider’s stops (43.1)', () =>
         walkTransitSent().every(
           (v) =>
             JSON.stringify(v.via) ===
-            JSON.stringify(
-              viaVisitLocations([PERENNIAL]).map((entry: any) => entry.visit)
-            )
+            JSON.stringify(viaVisitLocations([PERENNIAL]))
         )
       ).toBe(true)
       expect(walkTransitSent()).toHaveLength(1)
@@ -617,9 +611,9 @@ describe('actions > apiV2 > routingQuery with the rider’s stops (43.1)', () =>
       )
       expect(transit.length).toBeGreaterThanOrEqual(2)
       transit.forEach((v) => {
-        // planConnection: the visit body rides flat on the wire (query-gen
-        // adds the {visit} wrapper).
-        expect(v.via[0].minimumWaitTime).toBe('PT20M')
+        // The wire carries PlanViaLocationInput entries: the visit body
+        // rides inside its `visit` wrapper.
+        expect(v.via[0].visit.minimumWaitTime).toBe('PT20M')
         expect(v.stopStays).toBeUndefined()
       })
     })
