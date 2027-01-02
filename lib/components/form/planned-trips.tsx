@@ -6,6 +6,10 @@ import styled from 'styled-components'
 import * as apiActions from '../../actions/api'
 import * as formActions from '../../actions/form'
 import {
+  cancelTripReminderPushes,
+  syncTripReminderPushes
+} from '../../util/push-relay'
+import {
   DEFAULT_REMINDER_LEAD,
   REMINDER_CHOICES_MINUTES
 } from '../../util/trip-reminder'
@@ -183,6 +187,23 @@ const CountChip = styled.span`
  * rider asking for "2 h, 1 h et 10 min avant" taps all three; untapped
  * chips are off.
  */
+/**
+ * The relay-backed body of one reminder: the same wording the in-tab
+ * scheduler shows, so a pushed notification and a tab notification of the
+ * same lead read identically.
+ */
+function reminderPushBody(
+  intl: ReturnType<typeof useIntl>,
+  name: string,
+  lead: number,
+  sendAtMs: number
+): string {
+  return intl.formatMessage(
+    { id: 'components.PlannedTrips.reminderBody' },
+    { minutes: lead, name, time: new Date(sendAtMs) }
+  )
+}
+
 function ReminderLeadsPicker({
   intl,
   leads,
@@ -315,6 +336,12 @@ function SavePlannedTripForm({
         leads
       )
       if (result.ok) {
+        // The relay books the same reminders for the webapp-closed case;
+        // failures are silent by design (push is an enhancement, the trip
+        // is saved, the in-tab scheduler still covers the open case).
+        syncTripReminderPushes(result.trip, (lead, sendAtMs) =>
+          reminderPushBody(intl, result.trip.name, lead, sendAtMs)
+        ).catch(() => undefined)
         reset()
         onSaved()
         setMessage(
@@ -510,6 +537,7 @@ function PlannedTripRow({
           confirming={confirmDelete}
           onClick={() => {
             if (confirmDelete) {
+              cancelTripReminderPushes(trip.id).catch(() => undefined)
               deletePlannedTrip(trip.id)
               onDeleteDone()
             } else {
@@ -529,7 +557,15 @@ function PlannedTripRow({
             <ReminderLeadsPicker
               intl={intl}
               leads={trip.reminderLeads}
-              onChange={(leads) => setTripReminderLeads(trip.id, leads)}
+              onChange={(leads) => {
+                const next = setTripReminderLeads(trip.id, leads)
+                const updated = next.find((t) => t.id === trip.id)
+                if (updated) {
+                  syncTripReminderPushes(updated, (lead, sendAtMs) =>
+                    reminderPushBody(intl, updated.name, lead, sendAtMs)
+                  ).catch(() => undefined)
+                }
+              }}
             />
             <PanelSecondaryButton
               className="planned-trip-reminder-done"

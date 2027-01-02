@@ -67,6 +67,12 @@ export interface ApiConfig {
 export interface CarriageAdviceConfig {
   /** Base URL (no trailing slash), e.g. https://map.spiralo.net */
   apiBaseUrl?: string
+  /**
+   * The instance's VAPID public key (base64url), for the /api/push-*
+   * reminder relay: without it the reminders stay in-tab (no push when
+   * the webapp is closed).
+   */
+  pushVapidPublicKey?: string
 }
 
 /** Application side menu */
