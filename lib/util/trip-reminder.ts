@@ -1,40 +1,53 @@
 import { PlannedTrip } from './planned-trips'
 
 /**
- * Trip reminders (cycle 30): a saved planned trip can carry a lead time in
- * minutes — the scheduler (components/form/trip-reminder-scheduler) fires a
- * browser notification that many minutes before the trip's saved departure
+ * Trip reminders (cycle 30): a saved planned trip can carry several lead
+ * times in minutes — the scheduler (components/form/trip-reminder-scheduler)
+ * fires one browser notification per lead before the trip's saved departure
  * time, even with the webapp in the background (the tab or PWA must stay
  * alive; a killed app cannot be reached without a server-side push).
  *
+ * The rider's case (2027-01-02): "2 h, 1 h et 10 min avant" — wake up early,
+ * confirm the timing, then leave.
+ *
  * Pure time math only: parsing the OTP query's `date`/`time` (local time,
- * the format the planning form writes), computing when a reminder is due
- * and clamping the lead the rider typed. Nothing here touches storage,
- * timers or the Notification API — those stay testable-free and swappable.
+ * the format the planning form writes), computing when each reminder is due
+ * and clamping the leads. Nothing here touches storage, timers or the
+ * Notification API — those stay testable-free and swappable.
  */
 
-/** Default lead: notify 5 minutes before the saved departure time. */
-export const DEFAULT_REMINDER_MINUTES = 5
+/** Default lead when the rider switches reminders on without picking: 5 min. */
+export const DEFAULT_REMINDER_LEAD = 5
 
-/** 0 means "no reminder"; anything above two hours is a planner, not a nudge. */
-export const MAX_REMINDER_MINUTES = 120
+/** Anything above two hours is a planner, not a nudge. */
+export const MAX_REMINDER_LEAD = 120
+
+/** The most leads one trip carries — beyond three is noise, not planning. */
+export const MAX_REMINDER_LEADS = 3
 
 /**
  * Choices offered next to the toggle, in minutes. The hour-sized leads are
- * the rider's wake-up use case (2027-01-02): a departure at 8:00 planned
- * with a 1 h lead rings at 7:00, early enough to get up for it.
+ * the rider's wake-up use case: a departure at 8:00 planned with a 1 h
+ * lead rings at 7:00, early enough to get up for it.
  */
 export const REMINDER_CHOICES_MINUTES = [3, 5, 10, 15, 30, 60, 120]
 
 /**
- * The stored lead: a number 1..120 when the rider asked for a reminder,
- * 0 when they did not. Anything unreadable is 0 — never a throw, never a
- * degenerate "remind me in 0 minutes" loop.
+ * The leads a trip carries: numbers 1..120, deduplicated, descending (the
+ * earliest ringing first), at most MAX_REMINDER_LEADS. Accepts a single
+ * number (the first release's shape) or a list; anything unreadable is
+ * dropped, never a throw.
  */
-export function cleanReminderMinutes(raw: unknown): number {
-  const minutes = typeof raw === 'number' ? raw : Number(raw)
-  if (!Number.isFinite(minutes) || minutes < 1) return 0
-  return Math.min(Math.floor(minutes), MAX_REMINDER_MINUTES)
+export function cleanReminderLeads(raw: unknown): number[] {
+  const values = Array.isArray(raw) ? raw : [raw]
+  const out: number[] = []
+  for (const entry of values) {
+    const minutes = typeof entry === 'number' ? entry : Number(entry)
+    if (!Number.isFinite(minutes) || minutes < 1) continue
+    const clamped = Math.min(Math.floor(minutes), MAX_REMINDER_LEAD)
+    if (!out.includes(clamped)) out.push(clamped)
+  }
+  return out.sort((a, b) => b - a).slice(0, MAX_REMINDER_LEADS)
 }
 
 /**
@@ -66,33 +79,38 @@ export function tripDepartureMs(
 }
 
 /**
- * When the notification for `trip` must fire, or null when there is nothing
- * to schedule: no lead (0), an unreadable departure, or a departure already
- * past its lead time — a reminder for a departure five minutes ago is noise.
+ * When each of the trip's notifications must fire, or null when there is
+ * nothing to schedule: no lead, an unreadable departure, or a lead whose
+ * firing time is already past — a reminder for a departure five minutes ago
+ * is noise.
  */
-export function reminderTimeMs(
-  trip: PlannedTrip,
-  now = Date.now()
-): number | null {
-  const lead = cleanReminderMinutes(trip.reminderMinutes)
-  if (!lead) return null
+export function reminderTimesMs(trip: PlannedTrip, now = Date.now()): number[] {
   const departure = tripDepartureMs(trip.query, now)
-  if (departure === null) return null
-  const at = departure - lead * 60 * 1000
-  return at > now ? at : null
+  if (departure === null) return []
+  const out: number[] = []
+  for (const lead of trip.reminderLeads) {
+    const at = departure - lead * 60 * 1000
+    if (at > now) out.push(at)
+  }
+  return out
 }
 
 /**
- * The trips needing a reminder, earliest first, with their firing time.
+ * The trips needing reminders, earliest firing first, one entry per lead
+ * still ahead (a trip with leads 2 h and 10 min yields two entries).
  */
 export function tripsWithReminder(
   trips: PlannedTrip[],
   now = Date.now()
-): { at: number; trip: PlannedTrip }[] {
-  const out: { at: number; trip: PlannedTrip }[] = []
+): { at: number; lead: number; trip: PlannedTrip }[] {
+  const out: { at: number; lead: number; trip: PlannedTrip }[] = []
   for (const trip of trips) {
-    const at = reminderTimeMs(trip, now)
-    if (at !== null) out.push({ at, trip })
+    const departure = tripDepartureMs(trip.query, now)
+    if (departure === null) continue
+    for (const lead of trip.reminderLeads) {
+      const at = departure - lead * 60 * 1000
+      if (at > now) out.push({ at, lead, trip })
+    }
   }
   return out.sort((a, b) => a.at - b.at)
 }

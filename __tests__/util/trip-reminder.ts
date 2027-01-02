@@ -1,7 +1,8 @@
 import {
-  cleanReminderMinutes,
-  MAX_REMINDER_MINUTES,
-  reminderTimeMs,
+  cleanReminderLeads,
+  MAX_REMINDER_LEAD,
+  MAX_REMINDER_LEADS,
+  reminderTimesMs,
   tripDepartureMs,
   tripsWithReminder
 } from '../../lib/util/trip-reminder'
@@ -18,22 +19,29 @@ const trip = (over: Partial<PlannedTrip> = {}): PlannedTrip => ({
     time: '13:30',
     to: { lat: 3, lon: 4, name: 'Work' }
   },
-  reminderMinutes: 5,
+  reminderLeads: [5],
   savedAt: NOW,
   ...over
 })
 
 describe('lib > util > trip-reminder', () => {
-  describe('cleanReminderMinutes', () => {
-    it('keeps 1..120 and turns everything unreadable or sub-1 into 0', () => {
-      expect(cleanReminderMinutes(5)).toBe(5)
-      expect(cleanReminderMinutes('10')).toBe(10)
-      expect(cleanReminderMinutes(0)).toBe(0)
-      expect(cleanReminderMinutes(-3)).toBe(0)
-      expect(cleanReminderMinutes(9999)).toBe(MAX_REMINDER_MINUTES)
-      expect(cleanReminderMinutes('abc')).toBe(0)
-      expect(cleanReminderMinutes(undefined)).toBe(0)
-      expect(cleanReminderMinutes(null)).toBe(0)
+  describe('cleanReminderLeads', () => {
+    it('keeps 1..120, dedupes, sorts descending and caps the count', () => {
+      expect(cleanReminderLeads(5)).toEqual([5])
+      expect(cleanReminderLeads('10')).toEqual([10])
+      expect(cleanReminderLeads([10, 5, 10])).toEqual([10, 5])
+      expect(cleanReminderLeads([120, 3, 60, 5])).toEqual([120, 60, 5])
+      expect(cleanReminderLeads([1, 2, 3, 4]).length).toBe(MAX_REMINDER_LEADS)
+      expect(cleanReminderLeads(9999)).toEqual([MAX_REMINDER_LEAD])
+    })
+
+    it('drops everything unreadable or sub-1, never throwing', () => {
+      expect(cleanReminderLeads(0)).toEqual([])
+      expect(cleanReminderLeads(-3)).toEqual([])
+      expect(cleanReminderLeads('abc')).toEqual([])
+      expect(cleanReminderLeads(undefined)).toEqual([])
+      expect(cleanReminderLeads(null)).toEqual([])
+      expect(cleanReminderLeads([3, 'x', 0, 5])).toEqual([5, 3])
     })
   })
 
@@ -67,32 +75,44 @@ describe('lib > util > trip-reminder', () => {
     })
   })
 
-  describe('reminderTimeMs', () => {
-    it('is the departure minus the lead when that is still ahead', () => {
+  describe('reminderTimesMs', () => {
+    it('is each lead before the departure when still ahead', () => {
       const departure = new Date('2027-01-02T13:30:00').getTime()
-      expect(reminderTimeMs(trip(), NOW)).toBe(departure - 5 * 60 * 1000)
+      expect(reminderTimesMs(trip(), NOW)).toEqual([departure - 5 * 60 * 1000])
+      expect(
+        reminderTimesMs(trip({ reminderLeads: [60, 10, 5] }), NOW)
+      ).toEqual([
+        departure - 60 * 60 * 1000,
+        departure - 10 * 60 * 1000,
+        departure - 5 * 60 * 1000
+      ])
     })
 
-    it('is null without a lead, without a departure, or once too late', () => {
-      expect(reminderTimeMs(trip({ reminderMinutes: 0 }), NOW)).toBe(null)
+    it('is empty without leads, without a departure, or once too late', () => {
+      expect(reminderTimesMs(trip({ reminderLeads: [] }), NOW)).toEqual([])
       const noTime = { ...trip(), query: { ...trip().query, time: 'xx' } }
-      expect(reminderTimeMs(noTime, NOW)).toBe(null)
+      expect(reminderTimesMs(noTime, NOW)).toEqual([])
       const late = trip({ query: { ...trip().query, time: '12:01' } })
-      expect(reminderTimeMs(late, NOW)).toBe(null)
+      expect(reminderTimesMs(late, NOW)).toEqual([])
     })
   })
 
   describe('tripsWithReminder', () => {
-    it('lists only the trips with a future reminder, earliest first', () => {
+    it('lists one entry per lead still ahead, earliest first', () => {
       const soon = trip({
         id: 'soon',
         query: { ...trip().query, time: '13:00' },
-        reminderMinutes: 10
+        reminderLeads: [120, 10]
       })
-      const later = trip({ id: 'later', reminderMinutes: 5 })
-      const off = trip({ id: 'off', reminderMinutes: 0 })
+      const later = trip({ id: 'later', reminderLeads: [5] })
+      const off = trip({ id: 'off', reminderLeads: [] })
       const out = tripsWithReminder([later, off, soon], NOW)
-      expect(out.map((e) => e.trip.id)).toEqual(['soon', 'later'])
+      // soon's 10-min lead rings first (12:50), then later's (13:25), then
+      // soon's 2 h lead is already past noon — filtered out.
+      expect(out.map((e) => `${e.trip.id}:${e.lead}`)).toEqual([
+        'soon:10',
+        'later:5'
+      ])
       expect(out[0].at).toBeLessThan(out[1].at)
     })
   })

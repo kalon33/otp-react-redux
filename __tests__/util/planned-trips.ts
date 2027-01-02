@@ -14,7 +14,7 @@ import {
   recordPlannedTripInHistory,
   savePlannedTrip,
   setHistoryRetentionDays,
-  setTripReminderMinutes,
+  setTripReminderLeads,
   storeLastPlannedSearch
 } from '../../lib/util/planned-trips'
 
@@ -115,25 +115,38 @@ describe('lib > util > planned-trips (cycle 30)', () => {
       expect(loadPlannedTrips()).toEqual([])
     })
 
-    it('carries and cleans the reminder lead, and updates it in place', () => {
-      const saved = savePlannedTrip('Dentist', QUERY, false, 5)
-      expect(saved.ok && saved.trip.reminderMinutes).toBe(5)
-      expect(loadPlannedTrips()[0].reminderMinutes).toBe(5)
+    it('carries several leads, cleans them, and updates them in place', () => {
+      const saved = savePlannedTrip('Dentist', QUERY, false, [120, 60, 10])
+      expect(saved.ok && saved.trip.reminderLeads).toEqual([120, 60, 10])
+      expect(loadPlannedTrips()[0].reminderLeads).toEqual([120, 60, 10])
 
-      // A degenerate stored lead reads back as "no reminder", not as NaN.
+      // The first release's single-lead shape migrates to a one-entry list.
       window.localStorage.setItem(
         'otp.plannedTrips',
         JSON.stringify([
-          { ...loadPlannedTrips()[0], reminderMinutes: 'garbage' }
+          {
+            ...loadPlannedTrips()[0],
+            reminderLeads: undefined,
+            reminderMinutes: 15
+          }
         ])
       )
-      expect(loadPlannedTrips()[0].reminderMinutes).toBe(0)
+      expect(loadPlannedTrips()[0].reminderLeads).toEqual([15])
+
+      // A degenerate stored lead list reads back as "no reminder", not NaN.
+      window.localStorage.setItem(
+        'otp.plannedTrips',
+        JSON.stringify([
+          { ...loadPlannedTrips()[0], reminderLeads: ['garbage', 0] }
+        ])
+      )
+      expect(loadPlannedTrips()[0].reminderLeads).toEqual([])
 
       const id = loadPlannedTrips()[0].id
-      setTripReminderMinutes(id, 15)
-      expect(loadPlannedTrips()[0].reminderMinutes).toBe(15)
-      setTripReminderMinutes(id, 0)
-      expect(loadPlannedTrips()[0].reminderMinutes).toBe(0)
+      setTripReminderLeads(id, [30, 30, 5])
+      expect(loadPlannedTrips()[0].reminderLeads).toEqual([30, 5])
+      setTripReminderLeads(id, [])
+      expect(loadPlannedTrips()[0].reminderLeads).toEqual([])
     })
   })
 

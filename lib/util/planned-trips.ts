@@ -1,6 +1,6 @@
 import { getItem, storeItem } from './safe-storage'
 
-import { cleanReminderMinutes } from './trip-reminder'
+import { cleanReminderLeads } from './trip-reminder'
 
 /**
  * Planned trips (cycle 30): the rider plans a trip in advance — future
@@ -54,11 +54,12 @@ export interface PlannedTrip {
   name: string
   query: PlannedTripQuery
   /**
-   * Reminder lead in minutes (0 = no reminder): the scheduler fires a
-   * notification this long before the saved departure time. Cleaned by
-   * cleanReminderMinutes (util/trip-reminder), never trusted from storage.
+   * Reminder leads in minutes, descending (2 h, 1 h, 10 min — empty = no
+   * reminder): the scheduler fires one notification per lead, that long
+   * before the saved departure time. Cleaned by cleanReminderLeads
+   * (util/trip-reminder), never trusted from storage.
    */
-  reminderMinutes: number
+  reminderLeads: number[]
   /** Epoch ms of the save. */
   savedAt: number
 }
@@ -124,7 +125,9 @@ function parsePlannedTrip(raw: any): PlannedTrip | null {
     id,
     name,
     query: raw.query,
-    reminderMinutes: cleanReminderMinutes(raw.reminderMinutes),
+    // The first release stored a single lead; it reads back as a one-entry
+    // list, so a rider who saved a reminder yesterday keeps it today.
+    reminderLeads: cleanReminderLeads(raw.reminderLeads ?? raw.reminderMinutes),
     savedAt
   }
 }
@@ -192,7 +195,7 @@ export function savePlannedTrip(
   name: string,
   query: unknown,
   replace = false,
-  reminderMinutes = 0
+  reminderLeads: number[] = []
 ): PlannedTripWrite {
   const clean = cleanTripName(name)
   if (!clean) return { error: 'noName', ok: false }
@@ -210,7 +213,7 @@ export function savePlannedTrip(
             ...trip,
             name: clean,
             query: query as PlannedTripQuery,
-            reminderMinutes: cleanReminderMinutes(reminderMinutes),
+            reminderLeads: cleanReminderLeads(reminderLeads),
             savedAt: Date.now()
           }
         : trip
@@ -225,7 +228,7 @@ export function savePlannedTrip(
         id: newPlannedTripId(),
         name: clean,
         query: query as PlannedTripQuery,
-        reminderMinutes: cleanReminderMinutes(reminderMinutes),
+        reminderLeads: cleanReminderLeads(reminderLeads),
         savedAt: Date.now()
       }
     ]
@@ -236,16 +239,17 @@ export function savePlannedTrip(
 }
 
 /**
- * Set the reminder lead of the trip with this id (0 disables). The saved
- * query is untouched — the reminder rides along, it does not re-plan.
+ * Set the reminder leads of the trip with this id (an empty list
+ * disables). The saved query is untouched — the reminders ride along, they
+ * do not re-plan.
  */
-export function setTripReminderMinutes(
+export function setTripReminderLeads(
   id: string,
-  minutes: number
+  leads: number[]
 ): PlannedTrip[] {
   const next = loadPlannedTrips().map((trip) =>
     trip.id === id
-      ? { ...trip, reminderMinutes: cleanReminderMinutes(minutes) }
+      ? { ...trip, reminderLeads: cleanReminderLeads(leads) }
       : trip
   )
   persistPlannedTrips(next)

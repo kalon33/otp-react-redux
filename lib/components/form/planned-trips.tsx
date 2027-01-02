@@ -6,7 +6,7 @@ import styled from 'styled-components'
 import * as apiActions from '../../actions/api'
 import * as formActions from '../../actions/form'
 import {
-  DEFAULT_REMINDER_MINUTES,
+  DEFAULT_REMINDER_LEAD,
   REMINDER_CHOICES_MINUTES
 } from '../../util/trip-reminder'
 import {
@@ -20,7 +20,7 @@ import {
   RETENTION_CHOICES_DAYS,
   savePlannedTrip,
   setHistoryRetentionDays,
-  setTripReminderMinutes
+  setTripReminderLeads
 } from '../../util/planned-trips'
 
 import {
@@ -125,17 +125,26 @@ const ReminderToggle = styled.label`
   gap: 6px;
 `
 
-const ReminderSelect = styled.select`
-  min-height: 34px;
-`
-
 const ReminderChip = styled.span`
   background: #e8f0fe;
   border-radius: 9px;
   color: #1a73e8;
   font-size: 12px;
   font-weight: 600;
+  margin-right: 4px;
   padding: 1px 6px;
+`
+
+const ReminderChipButton = styled.button<{ selected?: boolean }>`
+  background: ${(p) => (p.selected ? '#1a73e8' : '#eee')};
+  border: none;
+  border-radius: 9px;
+  color: ${(p) => (p.selected ? '#fff' : '#555')};
+  font-size: 12px;
+  font-weight: 600;
+  margin: 2px 4px 2px 0;
+  min-height: 30px;
+  padding: 2px 10px;
 `
 
 /** The collapsed one-line header: the panel must never again push the
@@ -168,6 +177,53 @@ const CountChip = styled.span`
   font-weight: 600;
   padding: 0 6px;
 `
+
+/**
+ * The leads picker: one toggle chip per offered lead, at most three on. A
+ * rider asking for "2 h, 1 h et 10 min avant" taps all three; untapped
+ * chips are off.
+ */
+function ReminderLeadsPicker({
+  intl,
+  leads,
+  onChange
+}: {
+  intl: ReturnType<typeof useIntl>
+  leads: number[]
+  onChange: (leads: number[]) => void
+}): JSX.Element {
+  return (
+    <span
+      aria-label={intl.formatMessage({
+        id: 'components.PlannedTrips.reminderMinutesLabel'
+      })}
+      className="planned-trip-reminder-leads"
+      role="group"
+    >
+      {REMINDER_CHOICES_MINUTES.map((minutes) => {
+        const selected = leads.includes(minutes)
+        return (
+          <ReminderChipButton
+            aria-pressed={selected}
+            className="planned-trip-reminder-lead"
+            key={minutes}
+            onClick={() =>
+              onChange(
+                selected
+                  ? leads.filter((l) => l !== minutes)
+                  : [...leads, minutes]
+              )
+            }
+            selected={selected}
+            type="button"
+          >
+            {reminderChoiceLabel(minutes, intl)}
+          </ReminderChipButton>
+        )
+      })}
+    </span>
+  )
+}
 
 function reminderChoiceLabel(
   minutes: number,
@@ -218,16 +274,16 @@ function SavePlannedTripForm({
   const [replaceName, setReplaceName] = useState<string | null>(null)
   const [message, setMessage] = useState<JSX.Element | null>(null)
   const [remind, setRemind] = useState(false)
-  const [reminderMinutes, setReminderMinutes] = useState(
-    DEFAULT_REMINDER_MINUTES
-  )
+  const [reminderLeads, setReminderLeads] = useState<number[]>([
+    DEFAULT_REMINDER_LEAD
+  ])
 
   const reset = useCallback(() => {
     setEditing(false)
     setReplaceName(null)
     setName('')
     setRemind(false)
-    setReminderMinutes(DEFAULT_REMINDER_MINUTES)
+    setReminderLeads([DEFAULT_REMINDER_LEAD])
   }, [])
 
   // The reminder needs the browser's notification permission: ask when the
@@ -250,13 +306,13 @@ function SavePlannedTripForm({
 
   const save = useCallback(
     (replace: boolean) => {
-      const minutes = remind ? reminderMinutes : 0
-      if (minutes > 0) requestReminderPermission()
+      const leads = remind ? reminderLeads : []
+      if (leads.length > 0) requestReminderPermission()
       const result = savePlannedTrip(
         name,
         loadLastPlannedSearch(),
         replace,
-        minutes
+        leads
       )
       if (result.ok) {
         reset()
@@ -280,7 +336,7 @@ function SavePlannedTripForm({
         )
       }
     },
-    [name, onSaved, remind, reminderMinutes, requestReminderPermission, reset]
+    [name, onSaved, remind, reminderLeads, requestReminderPermission, reset]
   )
 
   if (!editing) {
@@ -372,17 +428,11 @@ function SavePlannedTripForm({
           <FormattedMessage id="components.PlannedTrips.reminderLabel" />
         </ReminderToggle>
         {remind && (
-          <ReminderSelect
-            aria-label={intl.formatMessage({
-              id: 'components.PlannedTrips.reminderMinutesLabel'
-            })}
-            onChange={(e) => setReminderMinutes(Number(e.target.value))}
-            value={reminderMinutes}
-          >
-            {REMINDER_CHOICES_MINUTES.map((minutes) => (
-              <ReminderOption intl={intl} key={minutes} minutes={minutes} />
-            ))}
-          </ReminderSelect>
+          <ReminderLeadsPicker
+            intl={intl}
+            leads={reminderLeads}
+            onChange={setReminderLeads}
+          />
         )}
       </InlineRow>
       {remind && (
@@ -427,14 +477,14 @@ function PlannedTripRow({
       </ItemName>
       <ItemDetail className="planned-trip-item-detail">
         {querySummary(trip.query, intl)}
-        {trip.reminderMinutes > 0 && (
-          <ReminderChip className="planned-trip-reminder-chip">
+        {trip.reminderLeads.map((lead) => (
+          <ReminderChip className="planned-trip-reminder-chip" key={lead}>
             <FormattedMessage
               id="components.PlannedTrips.reminderChip"
-              values={{ minutes: trip.reminderMinutes }}
+              values={{ minutes: lead }}
             />
           </ReminderChip>
-        )}
+        ))}
       </ItemDetail>
       <ItemActions>
         <PanelSecondaryButton
@@ -449,7 +499,7 @@ function PlannedTripRow({
           onClick={() => setEditReminder((v) => !v)}
           type="button"
         >
-          {trip.reminderMinutes > 0 ? (
+          {trip.reminderLeads.length > 0 ? (
             <FormattedMessage id="components.PlannedTrips.reminderChange" />
           ) : (
             <FormattedMessage id="components.PlannedTrips.reminderAdd" />
@@ -476,25 +526,27 @@ function PlannedTripRow({
         </DangerButton>
         {editReminder && (
           <InlineRow className="planned-trip-reminder-edit-row">
-            <ReminderSelect
-              aria-label={intl.formatMessage({
-                id: 'components.PlannedTrips.reminderMinutesLabel'
-              })}
-              onChange={(e) => {
-                setTripReminderMinutes(trip.id, Number(e.target.value))
-                setEditReminder(false)
-              }}
-              value={trip.reminderMinutes}
+            <ReminderLeadsPicker
+              intl={intl}
+              leads={trip.reminderLeads}
+              onChange={(leads) => setTripReminderLeads(trip.id, leads)}
+            />
+            <PanelSecondaryButton
+              className="planned-trip-reminder-done"
+              onClick={() => setEditReminder(false)}
+              type="button"
             >
-              <option value={0}>
-                {intl.formatMessage({
-                  id: 'components.PlannedTrips.reminderOff'
-                })}
-              </option>
-              {REMINDER_CHOICES_MINUTES.map((minutes) => (
-                <ReminderOption intl={intl} key={minutes} minutes={minutes} />
-              ))}
-            </ReminderSelect>
+              <FormattedMessage id="components.PlannedTrips.reminderDone" />
+            </PanelSecondaryButton>
+            {trip.reminderLeads.length > 0 && (
+              <PanelSecondaryButton
+                className="planned-trip-reminder-clear"
+                onClick={() => setTripReminderLeads(trip.id, [])}
+                type="button"
+              >
+                <FormattedMessage id="components.PlannedTrips.reminderOff" />
+              </PanelSecondaryButton>
+            )}
           </InlineRow>
         )}
       </ItemActions>

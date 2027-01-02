@@ -52,13 +52,19 @@ function TripReminderScheduler(): null {
       if (typeof Notification === 'undefined') return
       if (Notification.permission !== 'granted') return
       const now = Date.now()
-      for (const { at, trip } of tripsWithReminder(loadPlannedTrips(), now)) {
-        if (fired.current.has(trip.id)) continue
+      for (const { at, lead, trip } of tripsWithReminder(
+        loadPlannedTrips(),
+        now
+      )) {
+        // One firing per (trip, lead): a trip with 2 h, 1 h and 10 min
+        // leads rings three times, each lead exactly once.
+        const firedKey = `${trip.id}:${lead}`
+        if (fired.current.has(firedKey)) continue
         const delay = Math.max(0, at - now)
         // Cap the armed delay: a timer armed for hours out is re-armed by
         // the next rescan anyway; capping keeps a tab wake-up cheap.
         if (delay > RESCAN_MS) continue
-        fired.current.add(trip.id)
+        fired.current.add(firedKey)
         const timer = window.setTimeout(() => {
           const fire = async () => {
             let registration: ServiceWorkerRegistration | null = null
@@ -73,13 +79,13 @@ function TripReminderScheduler(): null {
               body: intl.formatMessage(
                 { id: 'components.PlannedTrips.reminderBody' },
                 {
-                  minutes: trip.reminderMinutes,
+                  minutes: lead,
                   name: trip.name,
                   time: new Date(at)
                 }
               ),
               lang: intl.locale,
-              tag: `otp-trip-reminder-${trip.id}`
+              tag: `otp-trip-reminder-${trip.id}-${lead}`
             })
           }
           fire()

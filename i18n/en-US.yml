@@ -1031,6 +1031,7 @@ components:
     reminderAdd: "Remind me…"
     reminderBody: "Leave for \"{name}\" — departure in {minutes} min (at {time, time, short})."
     reminderChange: Reminder
+    reminderDone: Done
     reminderChip: "⏰ {minutes} min before"
     reminderChoice: "{minutes} min before"
     reminderChoiceHours: "{hours} h before"
