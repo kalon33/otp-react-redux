@@ -1033,6 +1033,7 @@ components:
     reminderChange: Reminder
     reminderChip: "⏰ {minutes} min before"
     reminderChoice: "{minutes} min before"
+    reminderChoiceHours: "{hours} h before"
     reminderLabel: Notify me before leaving
     reminderMinutesLabel: Minutes before departure
     reminderNote: >-

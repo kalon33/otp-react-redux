@@ -19,8 +19,12 @@ export const DEFAULT_REMINDER_MINUTES = 5
 /** 0 means "no reminder"; anything above two hours is a planner, not a nudge. */
 export const MAX_REMINDER_MINUTES = 120
 
-/** Choices offered next to the toggle, in minutes. */
-export const REMINDER_CHOICES_MINUTES = [3, 5, 10, 15, 30]
+/**
+ * Choices offered next to the toggle, in minutes. The hour-sized leads are
+ * the rider's wake-up use case (2027-01-02): a departure at 8:00 planned
+ * with a 1 h lead rings at 7:00, early enough to get up for it.
+ */
+export const REMINDER_CHOICES_MINUTES = [3, 5, 10, 15, 30, 60, 120]
 
 /**
  * The stored lead: a number 1..120 when the rider asked for a reminder,

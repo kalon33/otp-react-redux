@@ -169,6 +169,32 @@ const CountChip = styled.span`
   padding: 0 6px;
 `
 
+function reminderChoiceLabel(
+  minutes: number,
+  intl: ReturnType<typeof useIntl>
+): string {
+  if (minutes >= 60 && minutes % 60 === 0) {
+    return intl.formatMessage(
+      { id: 'components.PlannedTrips.reminderChoiceHours' },
+      { hours: minutes / 60 }
+    )
+  }
+  return intl.formatMessage(
+    { id: 'components.PlannedTrips.reminderChoice' },
+    { minutes }
+  )
+}
+
+function ReminderOption({
+  intl,
+  minutes
+}: {
+  intl: ReturnType<typeof useIntl>
+  minutes: number
+}): JSX.Element {
+  return <option value={minutes}>{reminderChoiceLabel(minutes, intl)}</option>
+}
+
 function querySummary(
   query: PlannedTripQuery,
   intl: ReturnType<typeof useIntl>
@@ -354,12 +380,7 @@ function SavePlannedTripForm({
             value={reminderMinutes}
           >
             {REMINDER_CHOICES_MINUTES.map((minutes) => (
-              <option key={minutes} value={minutes}>
-                {intl.formatMessage(
-                  { id: 'components.PlannedTrips.reminderChoice' },
-                  { minutes }
-                )}
-              </option>
+              <ReminderOption intl={intl} key={minutes} minutes={minutes} />
             ))}
           </ReminderSelect>
         )}
@@ -471,12 +492,7 @@ function PlannedTripRow({
                 })}
               </option>
               {REMINDER_CHOICES_MINUTES.map((minutes) => (
-                <option key={minutes} value={minutes}>
-                  {intl.formatMessage(
-                    { id: 'components.PlannedTrips.reminderChoice' },
-                    { minutes }
-                  )}
-                </option>
+                <ReminderOption intl={intl} key={minutes} minutes={minutes} />
               ))}
             </ReminderSelect>
           </InlineRow>
