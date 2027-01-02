@@ -10,6 +10,7 @@ import {
   travelynxUndo,
   trawellingCheckin
 } from '../../util/checkin'
+import { liveRunStartMs } from '../../util/go-mode/checkin-run'
 import { readCheckinSettings } from '../../util/checkin-settings'
 import type { CheckinResult, LegForCheckin } from '../../util/checkin'
 
@@ -34,10 +35,16 @@ import { CheckinCardBanner } from './styled'
 interface Props {
   /** The leg the tick has the rider on (the walk counts, not just rides). */
   currentLegIndex: number
+  /** goMode.departureOverride — the rider's own pick of a run. */
+  departureOverride?: number | null
+  /** goMode.departureOverrideTripId — the run that pick names (29.3). */
+  departureOverrideTripId?: string | null
   /** The trip Go Mode is navigating; its identity resets the auto switch. */
   itinerary?: any
   /** The confirmed-aboard fact, when the rider is on a transit run. */
   riding?: { boardedAt?: any; legIndex?: number; tripId?: string } | null
+  /** The boarding stops' stop-times (transitIndex.stops), by stop id. */
+  transitStops?: Record<string, any> | null
 }
 
 interface ManualResult {
@@ -49,8 +56,11 @@ interface ManualResult {
 
 const CheckinCard = ({
   currentLegIndex,
+  departureOverride,
+  departureOverrideTripId,
   itinerary,
-  riding
+  riding,
+  transitStops
 }: Props): JSX.Element | null => {
   const intl = useIntl()
   const settings = readCheckinSettings()
@@ -99,6 +109,25 @@ const CheckinCard = ({
     ? legs[nextLegIndex]
     : undefined
 
+  // The run the check-in must name: the leg the rider is on (or heading
+  // for), anchored to the run in force — the riding fact's, else the rider's
+  // pick — instead of the itinerary's scheduled startTime (rider report
+  // 2027-01-02: planned 07:06 bus, live 11:40 ride, Träwelling recorded the
+  // 07:06 trip).
+  const effectiveLeg = manualLeg
+    ? {
+        ...manualLeg,
+        startTime:
+          liveRunStartMs({
+            departureOverride,
+            departureOverrideTripId,
+            leg: manualLeg,
+            ridingTripId: riding?.tripId ?? null,
+            transitStops: transitStops ?? null
+          }) ?? manualLeg.startTime
+      }
+    : undefined
+
   // The automatic check-in itself: once per confirmed boarding, on this
   // trip's switch only.
   const ridingKey = riding
@@ -108,10 +137,10 @@ const CheckinCard = ({
     : null
   const autoDoneRef = useRef<string | null>(null)
   useEffect(() => {
-    if (!autoOn || !ridingKey || !manualLeg) return
+    if (!autoOn || !ridingKey || !effectiveLeg) return
     if (autoDoneRef.current === ridingKey) return
     autoDoneRef.current = ridingKey
-    checkinLeg(settings, manualLeg)
+    checkinLeg(settings, effectiveLeg)
       .then((results) => {
         setManualResults((previous) => ({
           ...previous,
@@ -136,23 +165,24 @@ const CheckinCard = ({
         // A failed automatic check-in must never disturb the ride; the manual
         // buttons are right there.
       })
-    // The riding fact is the request; the leg is read at that moment.
+    // The riding fact is the request; the run-resolved leg is read at
+    // that moment.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoOn, ridingKey])
 
   const onManual = async (service: string) => {
-    if (!manualLeg || manualBusy) return
+    if (!effectiveLeg || manualBusy) return
     setManualBusy(service)
     let result: CheckinResult
     if (service === 'trawelling') {
       result = await trawellingCheckin(
         settings.trawelling,
-        manualLeg as LegForCheckin
+        effectiveLeg as LegForCheckin
       ).catch(() => ({ ok: false } as CheckinResult))
     } else {
       result = await travelynxCheckinPreferMotis(
         settings,
-        manualLeg as LegForCheckin
+        effectiveLeg as LegForCheckin
       ).catch(() => ({ ok: false } as CheckinResult))
     }
     setManualResults({
@@ -236,7 +266,7 @@ const CheckinCard = ({
           return (
             <span key={service}>
               <button
-                disabled={!manualLeg || manualBusy === service}
+                disabled={!effectiveLeg || manualBusy === service}
                 onClick={() => onManual(service)}
                 type="button"
               >
@@ -274,8 +304,11 @@ const mapStateToProps = (state: any) => {
   const goMode = state.otp?.goMode
   return {
     currentLegIndex: goMode?.progress?.currentLegIndex ?? -1,
+    departureOverride: goMode?.departureOverride ?? null,
+    departureOverrideTripId: goMode?.departureOverrideTripId ?? null,
     itinerary: goMode?.activeItinerary,
-    riding: goMode?.riding ?? null
+    riding: goMode?.riding ?? null,
+    transitStops: state.otp?.transitIndex?.stops ?? null
   }
 }
 
